@@ -172,14 +172,17 @@ main{padding:1.2rem 1.4rem 3rem;max-width:1280px;margin:0 auto;position:relative
 .lane.over{outline:2px dashed var(--accent);outline-offset:4px}
 .stack{display:grid;gap:.8rem;width:100%;min-width:0;min-height:110px}
 .empty{color:var(--muted);font-size:.88rem;margin:.4rem 0}
-.card{display:flex;width:100%;height:220px;min-width:0;flex-direction:column;overflow:hidden;background:#fff;border:1px solid rgba(20,33,61,.14);border-radius:12px;padding:.85rem .9rem;box-shadow:0 4px 12px rgba(15,24,46,.08);cursor:pointer;transform-style:preserve-3d;transition:transform .28s cubic-bezier(.2,.75,.3,1),background .28s ease,box-shadow .28s ease,border-color .28s ease}
+.card{display:flex;width:100%;height:195px;min-width:0;flex-direction:column;overflow:hidden;background:#fff;border:1px solid rgba(20,33,61,.14);border-radius:12px;padding:.85rem .9rem;box-shadow:0 4px 12px rgba(15,24,46,.08);cursor:pointer;transform-style:preserve-3d;transition:transform .28s cubic-bezier(.2,.75,.3,1),background .28s ease,box-shadow .28s ease,border-color .28s ease}
 .card:hover,.card:focus-visible{position:relative;z-index:1;transform:perspective(850px) rotateX(var(--card-tilt-y,0deg)) rotateY(var(--card-tilt-x,0deg)) translateY(-5px) scale(1.025);background:linear-gradient(135deg,#fff 0%,#ecfeff 48%,#dcfce7 100%);border-color:#2dd4bf;box-shadow:0 0 0 1px rgba(34,211,238,.32),0 0 22px rgba(45,212,191,.32),0 18px 34px rgba(15,24,46,.18)}
 .card:focus-visible{outline:2px solid rgba(15,157,138,.65);outline-offset:2px}
 .card[draggable=true]{cursor:pointer}
 .card[draggable=true]:active{cursor:grabbing}
 .card.drag{opacity:.4}
 .card h3{display:-webkit-box;min-width:0;margin:0;overflow:hidden;font-size:.98rem;font-weight:600;line-height:1.35;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:2}
-.card p{display:-webkit-box;min-width:0;margin:.3rem 0 0;overflow:hidden;color:var(--muted);font-size:.88rem;line-height:1.45;overflow-wrap:anywhere;-webkit-box-orient:vertical;-webkit-line-clamp:3}
+.card p{flex:1 1 auto;min-height:0;min-width:0;margin:.3rem 0 .5rem;overflow-x:hidden;overflow-y:auto;color:var(--muted);font-size:.88rem;line-height:1.45;overflow-wrap:anywhere;white-space:pre-wrap;scrollbar-width:thin;scrollbar-color:#94a3b8 #f1f5f9}
+.card p::-webkit-scrollbar{width:7px}
+.card p::-webkit-scrollbar-track{border-radius:999px;background:#f1f5f9}
+.card p::-webkit-scrollbar-thumb{border-radius:999px;background:#94a3b8}
 .card footer{display:flex;flex-direction:column;align-items:stretch;gap:.55rem;min-width:0;margin-top:auto;font-size:.8rem}
 .card-meta{display:flex;align-items:center;gap:.5rem;min-width:0}
 .pri{padding:0 .45rem;border-radius:4px;border:1px solid var(--muted);color:var(--muted)}
