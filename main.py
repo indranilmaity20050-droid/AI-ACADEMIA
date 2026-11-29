@@ -1,30 +1,27 @@
-import asyncio
 import hashlib
 import hmac
 import os
 import secrets
 import sqlite3
 import time
-from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
 import jwt
 from fastapi import Depends, FastAPI, HTTPException, WebSocket
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator
 
 from rbac import PERMISSIONS, can, can_modify_task
 
 SECRET = os.getenv("JWT_SECRET", "dev-secret-change-me")
-DB_PATH = os.getenv("DB_PATH", str(Path(__file__).with_name("tasks.db")))
-LOGIN_RECORD_RETENTION_DAYS = 30
+# On Vercel serverless /tmp is the only writable folder; fall back to local for dev.
+_default_db = "/tmp/tasks.db" if os.path.exists("/tmp") else str(Path(__file__).with_name("tasks.db"))
+DB_PATH = os.getenv("DB_PATH", _default_db)
 PROJECT_DIR = Path(__file__).resolve().parent
-FRONTEND = PROJECT_DIR.parent / "frontend"
-if not FRONTEND.is_dir():
-    FRONTEND = PROJECT_DIR
 
 # ---------------------------------------------------------------- database
 def _conn():
@@ -96,31 +93,6 @@ init_db()
 
 def now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
-
-
-def purge_expired_login_records():
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=LOGIN_RECORD_RETENTION_DAYS)).isoformat(timespec="seconds")
-    execute("DELETE FROM login_sessions WHERE login_at < ?", (cutoff,))
-
-
-async def cleanup_login_records():
-    while True:
-        await asyncio.sleep(60 * 60)
-        purge_expired_login_records()
-
-
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    purge_expired_login_records()
-    cleanup_task = asyncio.create_task(cleanup_login_records())
-    try:
-        yield
-    finally:
-        cleanup_task.cancel()
-        try:
-            await cleanup_task
-        except asyncio.CancelledError:
-            pass
 
 
 # ---------------------------------------------------------------- auth
@@ -271,7 +243,7 @@ class ResetPasswordIn(BaseModel):
         return v.strip().upper() if isinstance(v, str) else v
 
 # ---------------------------------------------------------------- app
-app = FastAPI(title="ToDozy", lifespan=lifespan)
+app = FastAPI(title="ToDozy")
 
 TASK_SQL = """SELECT t.*, c.username AS creator_name, a.username AS assignee_name
               FROM tasks t JOIN users c ON c.id = t.created_by
@@ -293,12 +265,6 @@ def auth_response(user_id: int) -> dict:
     token_id = secrets.token_urlsafe(24)
     expires_at = int(time.time()) + 12 * 3600
     login_at = now()
-    expires_at_iso = datetime.fromtimestamp(expires_at, timezone.utc).isoformat(timespec="seconds")
-    execute(
-        """INSERT INTO login_sessions(user_id, role, token_id, login_at, expires_at)
-           VALUES(?,?,?,?,?)""",
-        (user_id, user["role"], token_id, login_at, expires_at_iso),
-    )
     return {
         "token": make_token(user_id, token_id, expires_at),
         "user": public_user(user),
@@ -329,33 +295,9 @@ def login(body: Credentials):
 
 
 @app.post("/api/auth/logout")
-def logout(
-    creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
-    _: dict = Depends(current_user),
-):
-    claims = jwt.decode(creds.credentials, SECRET, algorithms=["HS256"])
-    token_id = claims.get("jti")
-    if token_id:
-        execute(
-            "UPDATE login_sessions SET logout_at=? WHERE token_id=? AND logout_at IS NULL",
-            (now(), token_id),
-        )
+def logout(_: dict = Depends(current_user)):
+    # Stateless JWT — just return ok; client drops the token.
     return {"ok": True}
-
-
-@app.get("/api/admin/login-records")
-def login_records(_: dict = Depends(require("user:manage"))):
-    purge_expired_login_records()
-    return [
-        dict(row)
-        for row in query(
-            """SELECT s.id, u.username, s.role, s.login_at, s.logout_at
-               FROM login_sessions s
-               JOIN users u ON u.id=s.user_id
-               WHERE s.role IN ('manager', 'viewer', 'member')
-               ORDER BY s.login_at DESC, s.id DESC"""
-        )
-    ]
 
 
 @app.post("/api/auth/reset-password")
@@ -477,11 +419,22 @@ async def websocket_endpoint(ws: WebSocket, token: str = ""):
         await hub.disconnect(ws)
 
 
+# ---------------------------------------------------------------- static files
+# On Vercel, static assets are served by vercel.json routing (filesystem).
+# This fallback serves them from FastAPI for local dev (uvicorn).
+PROJECT_DIR = Path(__file__).resolve().parent
+
 @app.get("/", include_in_schema=False)
 def frontend_index():
-    return FileResponse(FRONTEND / "index.html")
+    index = PROJECT_DIR / "index.html"
+    if index.exists():
+        return FileResponse(str(index))
+    return HTMLResponse("<h1>index.html not found</h1>", status_code=404)
 
 
 @app.get("/{asset_name}", include_in_schema=False)
 def frontend_asset(asset_name: Literal["app.js", "style.css", "bg3d.js"]):
-    return FileResponse(FRONTEND / asset_name)
+    asset = PROJECT_DIR / asset_name
+    if asset.exists():
+        return FileResponse(str(asset))
+    return HTMLResponse(f"<h1>{asset_name} not found</h1>", status_code=404)
