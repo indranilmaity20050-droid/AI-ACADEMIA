@@ -30,6 +30,7 @@ The first account you register becomes **admin**. Everyone after is a **member**
 Sign in with a Gmail-format address such as `alex@gmail.com` (it only has to look like one; no real Gmail account is needed). The password is simple: any 4 or more characters, no uppercase or symbol rules.
 Admins change roles from "Team & roles", and the change applies instantly, even to open sessions.
 Admins can use "Record & time" to review member, manager, and viewer sign-in times, sign-out times, and session durations. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
+Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review their latest login, logout, and session duration.
 
 ## Roles
 

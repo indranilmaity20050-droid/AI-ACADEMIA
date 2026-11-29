@@ -97,6 +97,7 @@
     </div>
     <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting</span></div>
     <div class="me">
+      <button id="statusBtn" hidden>Status</button>
       <button id="teamBtn" hidden>Team &amp; roles</button>
       <button id="recordsBtn" hidden>Record &amp; time</button>
       <div class="profile-menu">
@@ -173,6 +174,27 @@
     <button type="button" id="recordsRefresh">Refresh</button>
     <button type="button" id="recordsClose">Done</button>
   </div>
+</dialog>
+
+<dialog id="statusDialog" class="records-dialog status-dialog">
+  <h2>User Status</h2>
+  <p class="records-note">Current login status for managers, members, and viewers.</p>
+  <p id="userStatusError" class="error" role="alert"></p>
+  <div class="status-controls">
+    <div class="status-filters" role="group" aria-label="Filter users by status">
+      <button type="button" class="status-filter" data-status-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="status-filter" data-status-filter="active" aria-pressed="false">Active</button>
+      <button type="button" class="status-filter" data-status-filter="inactive" aria-pressed="false">Inactive</button>
+    </div>
+    <button type="button" id="statusRefresh">Refresh</button>
+  </div>
+  <div class="records-table-wrap status-table-wrap">
+    <table>
+      <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
+      <tbody id="userStatusRows"></tbody>
+    </table>
+  </div>
+  <div class="actions"><button type="button" id="statusClose">Done</button></div>
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>

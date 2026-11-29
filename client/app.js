@@ -13,7 +13,8 @@ const LOGIN_AT_KEY = "loginAt";
 
 const state = {
   token: localStorage.getItem("token"), me: null, tasks: new Map(),
-  users: [], flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
+  users: [], userStatuses: [], statusFilter: "all",
+  flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
 };
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -301,8 +302,14 @@ function render() {
   $("#profileEmail").textContent = state.me.username;
   $("#profileRole").textContent = state.me.role;
   $("#newTask").hidden = !can("task:create");
-  $("#teamBtn").hidden = !can("user:manage");
-  $("#recordsBtn").hidden = !can("user:manage");
+  const canManageUsers = can("user:manage");
+  $("#statusBtn").hidden = !canManageUsers;
+  $("#teamBtn").hidden = !canManageUsers;
+  $("#recordsBtn").hidden = !canManageUsers;
+  if (!canManageUsers) {
+    state.userStatuses = [];
+    if ($("#statusDialog").open) $("#statusDialog").close();
+  }
   const q = state.query.toLowerCase();
   const all = [...state.tasks.values()].filter((t) =>
     !q || `${t.title} ${t.description} ${t.assignee_name || ""}`.toLowerCase().includes(q));
@@ -466,6 +473,70 @@ $("#recordsBtn").onclick = async () => {
 };
 $("#recordsRefresh").onclick = loadLoginRecords;
 $("#recordsClose").onclick = () => $("#recordsDialog").close();
+
+function renderUserStatuses() {
+  const records = state.userStatuses.filter((record) =>
+    state.statusFilter === "all" || record.status.toLowerCase() === state.statusFilter);
+  if (!records.length) {
+    const emptyMessage = state.userStatuses.length
+      ? `No ${state.statusFilter} users found.`
+      : "No manager, member, or viewer accounts found.";
+    $("#userStatusRows").innerHTML = `<tr><td colspan="6">${emptyMessage}</td></tr>`;
+    return;
+  }
+  $("#userStatusRows").innerHTML = records.map((record) => {
+    const status = record.status.toLowerCase();
+    const logoutAt = record.status === "Active"
+      ? "Still signed in"
+      : (record.logout_at ? formatRecordTime(record.logout_at) : "—");
+    return `<tr>
+      <td>${esc(record.username)}</td>
+      <td>${esc(record.role)}</td>
+      <td><span class="status-badge" data-status="${esc(status)}">${esc(record.status)}</span></td>
+      <td>${record.login_at ? esc(formatRecordTime(record.login_at)) : "—"}</td>
+      <td>${esc(logoutAt)}</td>
+      <td>${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
+    </tr>`;
+  }).join("");
+}
+
+async function loadUserStatuses() {
+  $("#userStatusError").textContent = "";
+  $("#userStatusRows").innerHTML = `<tr><td colspan="6">Loading status…</td></tr>`;
+  if (!can("user:manage")) {
+    state.userStatuses = [];
+    $("#userStatusRows").innerHTML = "";
+    $("#userStatusError").textContent = "You don't have permission to view user status.";
+    return;
+  }
+  try {
+    state.userStatuses = await api("/admin/user-status");
+    renderUserStatuses();
+  } catch (error) {
+    state.userStatuses = [];
+    $("#userStatusRows").innerHTML = "";
+    $("#userStatusError").textContent = error.status === 403
+      ? "You don't have permission to view user status."
+      : error.message;
+  }
+}
+
+document.querySelectorAll("[data-status-filter]").forEach((button) => {
+  button.onclick = () => {
+    state.statusFilter = button.dataset.statusFilter;
+    document.querySelectorAll("[data-status-filter]").forEach((filterButton) => {
+      filterButton.setAttribute("aria-pressed", String(filterButton === button));
+    });
+    renderUserStatuses();
+  };
+});
+
+$("#statusBtn").onclick = async () => {
+  $("#statusDialog").showModal();
+  await loadUserStatuses();
+};
+$("#statusRefresh").onclick = loadUserStatuses;
+$("#statusClose").onclick = () => $("#statusDialog").close();
 
 $("#teamRows").onchange = async (e) => {
   const sel = e.target.closest("select"); if (!sel) return;

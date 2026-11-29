@@ -385,6 +385,65 @@ def login_records(_: dict = Depends(require("user:manage"))):
     return [dict(row) for row in rows]
 
 
+def session_duration_seconds(start_at: Optional[str], end_at: Optional[str]) -> Optional[int]:
+    if not start_at or not end_at:
+        return None
+    started = datetime.fromisoformat(start_at)
+    ended = datetime.fromisoformat(end_at)
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    if ended.tzinfo is None:
+        ended = ended.replace(tzinfo=timezone.utc)
+    return max(0, int((ended - started).total_seconds()))
+
+
+@app.get("/api/admin/user-status")
+def user_status(_: dict = Depends(require("user:manage"))):
+    current_time = now()
+    rows = query(
+        """SELECT u.username, u.role,
+                  active.login_at AS active_login_at,
+                  latest.login_at AS latest_login_at,
+                  latest.logout_at AS latest_logout_at,
+                  latest.expires_at AS latest_expires_at
+           FROM users AS u
+           LEFT JOIN LATERAL (
+               SELECT s.login_at
+               FROM login_sessions AS s
+               WHERE s.user_id=u.id
+                 AND s.logout_at IS NULL
+                 AND s.expires_at::timestamptz > ?::timestamptz
+               ORDER BY s.login_at DESC, s.id DESC
+               LIMIT 1
+           ) AS active ON TRUE
+           LEFT JOIN LATERAL (
+               SELECT s.login_at, s.logout_at, s.expires_at
+               FROM login_sessions AS s
+               WHERE s.user_id=u.id
+               ORDER BY s.login_at DESC, s.id DESC
+               LIMIT 1
+           ) AS latest ON TRUE
+           WHERE u.role <> 'admin'
+           ORDER BY u.username""",
+        (current_time,),
+    )
+    statuses = []
+    for row in rows:
+        is_active = row["active_login_at"] is not None
+        login_at = row["active_login_at"] if is_active else row["latest_login_at"]
+        logout_at = None if is_active else row["latest_logout_at"]
+        end_at = current_time if is_active else (logout_at or row["latest_expires_at"])
+        statuses.append({
+            "username": row["username"],
+            "role": row["role"],
+            "status": "Active" if is_active else "Inactive",
+            "login_at": login_at,
+            "logout_at": logout_at,
+            "duration_seconds": session_duration_seconds(login_at, end_at),
+        })
+    return statuses
+
+
 @app.post("/api/auth/reset-password")
 def reset_password(body: ResetPasswordIn):
     row = query("SELECT id, reset_code_hash FROM users WHERE username=?", (body.username,), one=True)
