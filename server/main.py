@@ -38,11 +38,12 @@ DEFAULT_CORS_ORIGINS = (
     "https://ai-academia-7j2llztlv-indranil9.vercel.app",
     "https://todozy.vercel.app",
 )
-CORS_ORIGINS = tuple(
+_configured_cors_origins = os.getenv("CORS_ORIGINS", "").split(",")
+CORS_ORIGINS = tuple(dict.fromkeys(
     origin.strip().rstrip("/")
-    for origin in os.getenv("CORS_ORIGINS", ",".join(DEFAULT_CORS_ORIGINS)).split(",")
+    for origin in (*DEFAULT_CORS_ORIGINS, *_configured_cors_origins)
     if origin.strip()
-)
+))
 
 # ---------------------------------------------------------------- database
 def _conn():
