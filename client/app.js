@@ -277,12 +277,15 @@ async function handle(msg) {
 /* ---------------------------------------------------------- rendering */
 function card(t) {
   const edit = canModify(t, "update"), del = canModify(t, "delete");
-  return `<article class="card ${state.flash.has(t.id) ? "flash" : ""}" data-id="${t.id}" data-pri="${t.priority}" draggable="${edit}">
+  const userLabel = t.assignee_name
+    ? `Assigned to: ${t.assignee_name}`
+    : t.creator_name ? `Created by: ${t.creator_name}` : "Unassigned";
+  return `<article class="card ${state.flash.has(t.id) ? "flash" : ""}" data-id="${t.id}" data-pri="${t.priority}" draggable="${edit}" tabindex="0" aria-label="Task: ${esc(t.title)}. Press Enter to view details." aria-haspopup="dialog">
     <h3>${esc(t.title)}</h3>
     ${t.description ? `<p>${esc(t.description)}</p>` : ""}
     <footer>
       <span class="pri">${t.priority}</span>
-      <span class="who">${t.assignee_name ? esc(t.assignee_name) : "Unassigned"}</span>
+      <span class="user-badge">${esc(userLabel)}</span>
       ${edit || del ? `<span class="acts">${edit ? '<button data-act="edit">Edit</button>' : ""}${del ? '<button data-act="delete">Delete</button>' : ""}</span>` : ""}
     </footer></article>`;
 }
@@ -321,7 +324,7 @@ function render() {
         <h2 id="lane-title-${key}">${label}</h2>
         <span class="count">${items.length}</span>
       </header>
-      <div class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}">
+      <div class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}" aria-label="${label} tasks">
         <div class="stack">${items.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div>
       </div>
     </section>`;
@@ -340,32 +343,42 @@ board.addEventListener("animationend", (e) => {
 
 board.addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  const lane = e.target.closest(".lane");
-  if (!lane) return;
-  const rect = lane.getBoundingClientRect();
+  const cardElement = e.target.closest(".card");
+  if (!cardElement || cardElement.classList.contains("drag")) return;
+  const rect = cardElement.getBoundingClientRect();
   const x = (e.clientX - rect.left) / rect.width - 0.5;
   const y = (e.clientY - rect.top) / rect.height - 0.5;
-  lane.style.setProperty("--cursor-shift-x", `${(x * 5).toFixed(2)}px`);
-  lane.style.setProperty("--cursor-shift-y", `${(y * 5).toFixed(2)}px`);
-  lane.style.setProperty("--cursor-tilt-x", `${(x * 1.5).toFixed(2)}deg`);
-  lane.style.setProperty("--cursor-tilt-y", `${(-y * 1.5).toFixed(2)}deg`);
+  cardElement.style.setProperty("--card-tilt-x", `${(x * 4).toFixed(2)}deg`);
+  cardElement.style.setProperty("--card-tilt-y", `${(-y * 4).toFixed(2)}deg`);
 });
 
 board.addEventListener("pointerout", (e) => {
-  const lane = e.target.closest(".lane");
-  if (!lane || (e.relatedTarget && lane.contains(e.relatedTarget))) return;
-  ["--cursor-shift-x", "--cursor-shift-y", "--cursor-tilt-x", "--cursor-tilt-y"]
-    .forEach((property) => lane.style.removeProperty(property));
+  const cardElement = e.target.closest(".card");
+  if (!cardElement || (e.relatedTarget && cardElement.contains(e.relatedTarget))) return;
+  cardElement.style.removeProperty("--card-tilt-x");
+  cardElement.style.removeProperty("--card-tilt-y");
 });
 
 board.addEventListener("click", async (e) => {
+  const cardElement = e.target.closest(".card");
+  if (!cardElement) return;
+  const task = state.tasks.get(+cardElement.dataset.id);
+  if (!task) return;
   const btn = e.target.closest("[data-act]");
-  if (!btn) return;
-  const task = state.tasks.get(+btn.closest(".card").dataset.id);
-  if (btn.dataset.act === "edit") return openTask(task);
-  if (!confirm(`Delete “${task.title}”?`)) return;
-  try { await api(`/tasks/${task.id}`, { method: "DELETE" }); state.tasks.delete(task.id); render(); }
-  catch (err) { toast(err.message, true); }
+  if (btn) {
+    if (btn.dataset.act === "edit") return openTask(task);
+    if (btn.dataset.act === "delete") return deleteTask(task);
+  }
+  if (e.target.closest("button, a, input, select, textarea")) return;
+  openTaskDetails(task);
+});
+
+board.addEventListener("keydown", (e) => {
+  if ((e.key !== "Enter" && e.key !== " ") || e.target.closest("button, a, input, select, textarea")) return;
+  const cardElement = e.target.closest(".card");
+  if (!cardElement || e.target !== cardElement) return;
+  e.preventDefault();
+  openTaskDetails(state.tasks.get(+cardElement.dataset.id));
 });
 
 board.addEventListener("dragstart", (e) => {
@@ -387,6 +400,54 @@ board.addEventListener("drop", async (e) => {
 });
 
 /* ---------------------------------------------------------- task dialog */
+function openTaskDetails(task) {
+  if (!task) return;
+  const statusLabel = STATUSES.find(([status]) => status === task.status)?.[1] || task.status;
+  const dialog = $("#taskDetailsDialog");
+  dialog.dataset.taskId = task.id;
+  $("#taskDetailsTitle").textContent = task.title;
+  $("#taskDetailsBody").innerHTML = `
+    <div class="task-detail-badges">
+      <span class="task-status-badge" data-status="${esc(task.status)}">${esc(statusLabel)}</span>
+      <span class="pri">${esc(task.priority)}</span>
+    </div>
+    <p class="task-detail-description">${task.description ? esc(task.description) : "No description provided."}</p>
+    <dl class="task-detail-meta">
+      <div><dt>Assignee</dt><dd>${esc(task.assignee_name || "Unassigned")}</dd></div>
+      <div><dt>Created by</dt><dd>${esc(task.creator_name || "—")}</dd></div>
+      <div><dt>Created</dt><dd>${esc(formatRecordTime(task.created_at))}</dd></div>
+      <div><dt>Last updated</dt><dd>${esc(formatRecordTime(task.updated_at))}</dd></div>
+    </dl>`;
+  $("#taskDetailsActions").innerHTML = `
+    ${canModify(task, "update") ? '<button type="button" data-detail-act="edit">Edit task</button>' : ""}
+    ${canModify(task, "delete") ? '<button type="button" class="task-delete-action" data-detail-act="delete">Delete task</button>' : ""}`;
+  dialog.showModal();
+}
+
+async function deleteTask(task) {
+  if (!confirm(`Delete “${task.title}”?`)) return;
+  try {
+    await api(`/tasks/${task.id}`, { method: "DELETE" });
+    state.tasks.delete(task.id);
+    if ($("#taskDetailsDialog").open) $("#taskDetailsDialog").close();
+    render();
+  } catch (err) { toast(err.message, true); }
+}
+
+$("#taskDetailsClose").onclick = () => $("#taskDetailsDialog").close();
+$("#taskDetailsActions").onclick = async (e) => {
+  const button = e.target.closest("[data-detail-act]");
+  if (!button) return;
+  const task = state.tasks.get(+$("#taskDetailsDialog").dataset.taskId);
+  if (!task) return;
+  if (button.dataset.detailAct === "edit") {
+    $("#taskDetailsDialog").close();
+    openTask(task);
+  } else if (button.dataset.detailAct === "delete") {
+    await deleteTask(task);
+  }
+};
+
 function openTask(task) {
   $("#taskForm").dataset.id = task?.id ?? "";
   $("#taskDialogTitle").textContent = task ? "Edit task" : "New task";
