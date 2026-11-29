@@ -56,6 +56,10 @@ Permissions live in `rbac.py`. The server enforces them on every request. The fr
 
 The API (`main.py`), permissions (`rbac.py`), dependency list, and frontend files are in the project directory. When a sibling `frontend/` directory exists, the server serves frontend assets from there instead.
 
+## Database
+
+The app uses SQLite by default for local development. Set `DATABASE_URL` to a Neon PostgreSQL connection string to use Neon; local runs load it from `.env` or `.env.local`. Keep the connection string secret and use Neon’s pooled connection string for serverless deployments.
+
 ## Before production
 
 - Set a strong `JWT_SECRET` and serve over HTTPS (the client switches to `wss://` automatically).
