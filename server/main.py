@@ -32,7 +32,11 @@ SECRET = os.getenv("JWT_SECRET") or os.getenv("SECRET_KEY") or "dev-secret-chang
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 DATABASE_URL = os.getenv("DATABASE_URL") or os.getenv("NEON_DATABASE_URL")
 BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
-DEFAULT_CORS_ORIGINS = ("http://localhost:5500", "http://127.0.0.1:5500")
+DEFAULT_CORS_ORIGINS = (
+    "http://localhost:5500",
+    "http://127.0.0.1:5500",
+    "https://todozy.vercel.app",
+)
 CORS_ORIGINS = tuple(
     origin.strip().rstrip("/")
     for origin in os.getenv("CORS_ORIGINS", ",".join(DEFAULT_CORS_ORIGINS)).split(",")

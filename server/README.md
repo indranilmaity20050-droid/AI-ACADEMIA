@@ -22,7 +22,7 @@ python -m uvicorn server.main:app --reload --host 127.0.0.1 --port 8000
 py -m http.server 5500 --directory client
 ```
 
-Open http://localhost:5500 for the frontend and http://localhost:8000/docs for the backend API docs. The client connects to the local backend automatically. The backend allows these local frontend origins by default: `http://localhost:5500` and `http://127.0.0.1:5500`.
+Open http://localhost:5500 for the frontend and http://localhost:8000/docs for the backend API docs. The client connects to the local backend automatically. The backend allows these frontend origins by default: `http://localhost:5500`, `http://127.0.0.1:5500`, and `https://todozy.vercel.app`.
 
 For a different frontend origin, set `CORS_ORIGINS` in `server/.env` to a comma-separated list of exact origins (scheme and port, no paths). If the backend is hosted separately from the local machine, set `window.TODOZY_BACKEND_URL` before loading `app.js` in `client/index.html` to its base URL, and include the frontend origin in `CORS_ORIGINS`.
 
