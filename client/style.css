@@ -186,14 +186,17 @@ main{padding:1.2rem 1.4rem 3rem;max-width:1280px;margin:0 auto;position:relative
 @keyframes flash{from{background:#E7EAFF;box-shadow:inset 4px 0 0 var(--accent),0 0 0 3px rgba(46,63,214,.25)}to{background:var(--surface);box-shadow:inset 0 0 0 transparent,0 0 0 0 transparent}}
 
 /* dialogs */
-dialog{border:none;border-radius:12px;padding:1.5rem;width:min(480px,92vw);color:var(--ink);background:var(--surface)}
+dialog{border:1px solid rgba(20,33,61,.16);border-radius:12px;padding:1.5rem;width:min(480px,92vw);color:var(--ink);background:#fff;box-shadow:0 24px 70px rgba(2,6,23,.32)}
 dialog.records-dialog{width:min(1000px,94vw)}
-dialog::backdrop{background:rgba(20,33,61,.5)}
+dialog::backdrop{background:rgba(15,23,42,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 dialog h2{margin-bottom:1rem}
 .records-note{margin:-.6rem 0 1rem;color:var(--muted);font-size:.9rem}
 .records-table-wrap{max-height:min(55vh,480px);overflow:auto}
 .records-table-wrap table{font-size:.85rem}
-.records-table-wrap th{position:sticky;top:0;background:#f4f7f8}
+dialog table{background:#fff;color:var(--ink)}
+dialog th{background:#f1f5f9;color:#334155}
+dialog td{background:#fff;color:#14213D}
+.records-table-wrap th{position:sticky;top:0}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
 .actions{display:flex;justify-content:flex-end;gap:.5rem;margin-top:.4rem}
 table{width:100%;border-collapse:collapse;margin-bottom:1rem}
