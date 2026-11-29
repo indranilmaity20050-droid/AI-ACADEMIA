@@ -148,9 +148,11 @@
   </form>
 </dialog>
 
-<dialog id="teamDialog">
+<dialog id="teamDialog" class="team-dialog">
   <h2>Team &amp; roles</h2>
-  <table><thead><tr><th>Person</th><th>Role</th><th>Access</th></tr></thead><tbody id="teamRows"></tbody></table>
+  <div class="team-table-wrap">
+    <table class="team-table"><thead><tr><th>Person</th><th>Role</th><th>Access</th></tr></thead><tbody id="teamRows"></tbody></table>
+  </div>
   <dl class="legend">
     <dt>admin</dt><dd>Everything, including changing roles.</dd>
     <dt>manager</dt><dd>Create, assign, edit and delete any task.</dd>

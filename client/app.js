@@ -316,9 +316,15 @@ function render() {
   $("#board").innerHTML = STATUSES.map(([key, label]) => {
     const items = all.filter((t) => t.status === key)
       .sort((a, b) => RANK[a.priority] - RANK[b.priority] || b.updated_at.localeCompare(a.updated_at));
-    return `<section class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}">
-      <h2>${label}<span class="count">${items.length}</span></h2>
-      <div class="stack">${items.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div></section>`;
+    return `<section class="board-column" data-status="${key}" aria-labelledby="lane-title-${key}">
+      <header class="lane-heading">
+        <h2 id="lane-title-${key}">${label}</h2>
+        <span class="count">${items.length}</span>
+      </header>
+      <div class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}">
+        <div class="stack">${items.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div>
+      </div>
+    </section>`;
   }).join("");
   state.hasRenderedBoard = true;
 }
@@ -413,7 +419,7 @@ $("#taskForm").onsubmit = async (e) => {
 function renderTeam() {
   if (!$("#teamDialog").open) return;
   $("#teamRows").innerHTML = state.users.map((u) => `<tr>
-    <td>${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
+    <td title="${esc(u.username)}">${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
     <td><select data-uid="${u.id}" ${u.id === state.me.id ? "disabled" : ""}>
       ${ROLES.map((r) => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
     <td>${u.id === state.me.id ? "—" : `<button type="button" data-reset-uid="${u.id}">Reset code</button>`}</td></tr>`).join("");
