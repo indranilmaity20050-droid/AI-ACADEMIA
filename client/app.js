@@ -1,6 +1,12 @@
 const $ = (s) => document.querySelector(s);
 const STATUSES = [["todo", "To do"], ["in_progress", "In progress"], ["done", "Done"]];
 const ROLES = ["admin", "manager", "member", "viewer"];
+const API_BASE_URL = (
+  window.TODOZY_BACKEND_URL ||
+  (["localhost", "127.0.0.1"].includes(location.hostname) && location.port !== "8000"
+    ? `http://${location.hostname}:8000`
+    : location.origin)
+).replace(/\/+$/, "");
 const RANK = { high: 0, medium: 1, low: 2 };
 const EMPTY = { todo: "Nothing waiting. Add a task to get started.", in_progress: "Drag a task here when work starts.", done: "Finished tasks land here." };
 const LOGIN_AT_KEY = "loginAt";
@@ -23,14 +29,14 @@ function canModify(task, action) {
 async function api(path, { method = "GET", body } = {}) {
   let res;
   try {
-    res = await fetch("/api" + path, {
+    res = await fetch(`${API_BASE_URL}/api${path}`, {
       method,
-    headers: { "Content-Type": "application/json", ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
+      headers: { "Content-Type": "application/json", ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch (err) {
     if (err instanceof TypeError) {
-      throw new Error("Can't reach ToDozy. Start the server and open http://localhost:8000 (don't open index.html directly).");
+      throw new Error(`Can't reach the ToDozy API at ${API_BASE_URL}. Start the backend server and serve the client folder separately.`);
     }
     throw err;
   }
@@ -137,7 +143,7 @@ async function signOut() {
   const token = state.token;
   if (token) {
     try {
-      const response = await fetch("/api/auth/logout", {
+      const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -220,8 +226,10 @@ function setLive(on) {
 }
 
 function connect() {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(state.token)}`);
+  const wsUrl = new URL("/ws", API_BASE_URL);
+  wsUrl.protocol = wsUrl.protocol === "https:" ? "wss:" : "ws:";
+  wsUrl.searchParams.set("token", state.token);
+  const ws = new WebSocket(wsUrl.toString());
   state.ws = ws;
   ws.onopen = () => { state.retry = 0; setLive(true); };
   ws.onmessage = (e) => handle(JSON.parse(e.data));

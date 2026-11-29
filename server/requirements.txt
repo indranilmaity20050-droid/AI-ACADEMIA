@@ -1,0 +1,19 @@
+# FastAPI
+fastapi[standard]
+uvicorn[standard]
+
+# Validation and settings
+pydantic
+pydantic-settings
+python-dotenv
+email-validator
+PyJWT
+
+# Neon PostgreSQL
+psycopg[binary,pool]
+
+# HTTP client
+httpx
+
+# File uploads
+python-multipart

@@ -1,0 +1,68 @@
+# ToDozy: real-time task manager
+
+FastAPI backend, WebSocket live updates, role-based access control, and a plain HTML/CSS/JS frontend.
+
+## Run locally
+
+From the project directory in PowerShell:
+
+```powershell
+py -m venv server\.venv
+.\server\.venv\Scripts\Activate.ps1
+pip install -r server\requirements.txt
+```
+
+Set `DATABASE_URL` to your Neon PostgreSQL connection string and `SECRET_KEY` in `server/.env`. Keep these values private. Start the backend and frontend in separate terminals:
+
+```powershell
+python -m uvicorn server.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+```powershell
+py -m http.server 5500 --directory client
+```
+
+Open http://localhost:5500 for the frontend and http://localhost:8000/docs for the backend API docs. The client connects to the local backend automatically. The backend allows these local frontend origins by default: `http://localhost:5500` and `http://127.0.0.1:5500`.
+
+For a different frontend origin, set `CORS_ORIGINS` in `server/.env` to a comma-separated list of exact origins (scheme and port, no paths). If the backend is hosted separately from the local machine, set `window.TODOZY_BACKEND_URL` before loading `app.js` in `client/index.html` to its base URL, and include the frontend origin in `CORS_ORIGINS`.
+
+The first account you register becomes **admin**. Everyone after is a **member**.
+Sign in with a Gmail-format address such as `alex@gmail.com` (it only has to look like one; no real Gmail account is needed). The password is simple: any 4 or more characters, no uppercase or symbol rules.
+Admins change roles from "Team & roles", and the change applies instantly, even to open sessions.
+Admins can use "Record & time" to review member, manager, and viewer sign-in times, sign-out times, and session durations. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
+
+## Roles
+
+| Permission            | admin | manager | member        | viewer |
+|-----------------------|:-----:|:-------:|:-------------:|:------:|
+| View tasks            | yes   | yes     | yes           | yes    |
+| Create tasks          | yes   | yes     | yes           | no     |
+| Assign tasks          | yes   | yes     | no            | no     |
+| Edit tasks            | any   | any     | created/assigned | no  |
+| Delete tasks          | any   | any     | created       | no     |
+| Change user roles     | yes   | no      | no            | no     |
+
+Permissions live in `server/rbac.py`. The server enforces them on every request. The frontend only mirrors them to hide controls.
+
+## How real time works
+
+1. The client opens `ws://host/ws?token=<JWT>`. The server validates the token before accepting.
+2. REST calls (`POST/PATCH/DELETE /api/tasks`) write to Neon PostgreSQL, then the in-memory `Hub` broadcasts `task_created`, `task_updated` or `task_deleted` to connected clients.
+3. Presence (who is online) and `role_changed` events use the same socket.
+4. On disconnect the client reconnects with backoff and re-fetches tasks to catch up.
+
+## Layout
+
+- `client/`: static HTML, CSS, and JavaScript.
+- `server/`: FastAPI application and role-based access control.
+- `api/index.py`: Vercel serverless entry point.
+
+## Database
+
+The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_URL`) from the process environment or `server/.env`, then creates the required tables and index on startup. Use Neon’s pooled connection string for serverless deployments. The former local `tasks.db` database is not used.
+
+## Before production
+
+- Set a strong `JWT_SECRET` and serve over HTTPS (the client switches to `wss://` automatically).
+- The JWT is passed in the WebSocket query string, so keep access logs private or move to a short-lived ticket.
+- The in-memory `Hub` is per process; multi-instance deployments need Redis pub/sub for WebSocket fan-out.
