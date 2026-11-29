@@ -43,7 +43,9 @@ async function api(path, { method = "GET", body } = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && state.token) signOut();
-    throw new Error(typeof data.detail === "string" ? data.detail : "Check your input and try again");
+    const error = new Error(typeof data.detail === "string" ? data.detail : "Check your input and try again");
+    error.status = res.status;
+    throw error;
   }
   return data;
 }
@@ -432,6 +434,11 @@ function formatRecordDuration(start, end) {
 async function loadLoginRecords() {
   $("#recordsError").textContent = "";
   $("#recordsRows").innerHTML = `<tr><td colspan="5">Loading records…</td></tr>`;
+  if (!can("user:manage")) {
+    $("#recordsRows").innerHTML = "";
+    $("#recordsError").textContent = "You don't have permission to view login records. Ask an administrator for access.";
+    return;
+  }
   try {
     const records = await api("/admin/login-records");
     $("#recordsRows").innerHTML = records.map((record) => `<tr>
@@ -440,10 +447,16 @@ async function loadLoginRecords() {
       <td>${esc(formatRecordTime(record.login_at))}</td>
       <td>${record.logout_at ? esc(formatRecordTime(record.logout_at)) : "Still signed in"}</td>
       <td>${formatRecordDuration(record.login_at, record.logout_at)}</td>
-    </tr>`).join("") || `<tr><td colspan="5">No login records yet.</td></tr>`;
+    </tr>`).join("") || `<tr><td colspan="5">No login records found yet.</td></tr>`;
   } catch (error) {
     $("#recordsRows").innerHTML = "";
-    $("#recordsError").textContent = error.message;
+    if (error.status === 403) {
+      $("#recordsError").textContent = "You don't have permission to view login records. Ask an administrator for access.";
+    } else if (error.status === 404) {
+      $("#recordsError").textContent = "Login history is unavailable right now. Please try again later.";
+    } else {
+      $("#recordsError").textContent = error.message;
+    }
   }
 }
 

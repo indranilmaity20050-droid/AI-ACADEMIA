@@ -3,7 +3,7 @@ import hmac
 import os
 import secrets
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -316,6 +316,12 @@ def auth_response(user_id: int) -> dict:
     token_id = secrets.token_urlsafe(24)
     expires_at = int(time.time()) + 12 * 3600
     login_at = now()
+    expires_at_text = datetime.fromtimestamp(expires_at, timezone.utc).isoformat(timespec="seconds")
+    execute(
+        """INSERT INTO login_sessions(user_id, role, token_id, login_at, logout_at, expires_at)
+           VALUES(?,?,?,?,NULL,?)""",
+        (user_id, user["role"], token_id, login_at, expires_at_text),
+    )
     return {
         "token": make_token(user_id, token_id, expires_at),
         "user": public_user(user),
@@ -347,9 +353,36 @@ def login(body: Credentials):
 
 
 @app.post("/api/auth/logout")
-def logout(_: dict = Depends(current_user)):
-    # Stateless JWT — just return ok; client drops the token.
+def logout(
+    creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
+    user: dict = Depends(current_user),
+):
+    if creds is None:
+        raise HTTPException(401, "Sign in to continue")
+    payload = jwt.decode(creds.credentials, SECRET, algorithms=[ALGORITHM])
+    token_id = payload.get("jti")
+    if token_id:
+        execute(
+            """UPDATE login_sessions SET logout_at=?
+               WHERE token_id=? AND user_id=? AND logout_at IS NULL""",
+            (now(), token_id, user["id"]),
+        )
     return {"ok": True}
+
+
+@app.get("/api/admin/login-records")
+def login_records(_: dict = Depends(require("user:manage"))):
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+    execute("DELETE FROM login_sessions WHERE login_at < ?", (cutoff,))
+    rows = query(
+        """SELECT u.username, s.role, s.login_at, s.logout_at
+           FROM login_sessions s
+           JOIN users u ON u.id = s.user_id
+           WHERE s.login_at >= ?
+           ORDER BY s.login_at DESC, s.id DESC""",
+        (cutoff,),
+    )
+    return [dict(row) for row in rows]
 
 
 @app.post("/api/auth/reset-password")
