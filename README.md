@@ -14,6 +14,15 @@ $env:JWT_SECRET = "change-me"
 python -m uvicorn main:app --reload
 ```
 
+For a locked Python 3.12 environment, install uv and run:
+
+```powershell
+uv python install 3.12
+uv venv --python 3.12
+.\.venv\Scripts\Activate.ps1
+uv sync --active --no-dev --link-mode hardlink --locked --no-editable
+```
+
 Open http://localhost:8000. Do not open `index.html` directly; the frontend and API need to be served from the same origin.
 Open it in two browsers (or one normal and one private window) to watch changes sync live.
 
