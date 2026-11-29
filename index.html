@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ToDozy</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="bg3d" aria-hidden="true"></canvas>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="crArcGrad" x1="85%" y1="10%" x2="20%" y2="95%">
+      <stop offset="0%" stop-color="#0b5c58"/>
+      <stop offset="55%" stop-color="#1cc49d"/>
+      <stop offset="100%" stop-color="#c9dfb8" stop-opacity="0.28"/>
+    </linearGradient>
+    <linearGradient id="crArm1Grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a5452"/>
+      <stop offset="100%" stop-color="#1aa88a"/>
+    </linearGradient>
+    <linearGradient id="crArm2Grad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#179c82"/>
+      <stop offset="100%" stop-color="#063e3f"/>
+    </linearGradient>
+    <symbol id="todozy-logo-icon" viewBox="0 0 48 48">
+      <!-- Open circular arc -->
+      <path d="M 38.5 14.2 A 17.5 17.5 0 1 0 37.8 34.8" fill="none" stroke="url(#crArcGrad)" stroke-width="4.6" stroke-linecap="round"/>
+      <!-- Downward-right checkmark arm -->
+      <path d="M 16.5 23.5 L 24.0 31.0" fill="none" stroke="url(#crArm1Grad)" stroke-width="5.4" stroke-linecap="round"/>
+      <!-- Upward-right checkmark arm breaking out of the circle with fold overlap -->
+      <path d="M 24.0 31.0 L 42.5 12.0" fill="none" stroke="url(#crArm2Grad)" stroke-width="5.4" stroke-linecap="round"/>
+      <path d="M 21.6 28.6 L 24.0 31.0 L 26.8 28.1" fill="none" stroke="rgba(4,28,26,0.34)" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </symbol>
+  </defs>
+</svg>
+
+<section id="auth" class="auth">
+  <div class="auth-card">
+    <header class="auth-head">
+      <div class="auth-logo">
+        <div class="brand-badge" aria-hidden="true">
+          <svg><use href="#todozy-logo-icon"></use></svg>
+        </div>
+        <h1>ToDozy</h1>
+      </div>
+      <div class="tabs" id="authTabs">
+        <button type="button" data-mode="login" class="on">Sign in</button>
+        <button type="button" data-mode="register">Sign up</button>
+      </div>
+    </header>
+
+    <div class="auth-panel">
+      <form id="authForm">
+        <label>Gmail address
+          <input name="username" type="email" required maxlength="254" pattern="[A-Za-z0-9._%+\-]+@gmail\.com" title="Use a Gmail address, like alex@gmail.com" placeholder="alex@gmail.com" autocomplete="username" autocapitalize="none" spellcheck="false">
+        </label>
+        <div class="field-head">
+          <label for="authPassword">Password</label>
+          <button type="button" id="forgotBtn" class="link-btn">Forgot password?</button>
+        </div>
+        <div class="password-wrapper"><input id="authPassword" name="password" type="password" required minlength="4" maxlength="128" placeholder="Any 4+ characters" autocomplete="current-password"><button type="button" id="togglePwd" class="link-btn toggle-password" data-target="authPassword" aria-label="Show password" aria-pressed="false" data-visible="false"><svg class="eye" viewBox="0 0 24 24" width="20" height="20"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zm0 13c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/><path d="M12 9a3 3 0 100 6 3 3 0 000-6z"/></svg><svg class="eye-slash" viewBox="0 0 24 24" width="20" height="20" style="display:none;"><path d="M2 2l20 20" stroke="currentColor" stroke-width="2"/><path d="M12 6a9.77 9.77 0 018.49 4.5M4.21 4.21A9.77 9.77 0 0012 18a9.77 9.77 0 008.49-4.5"/></svg></button></div>
+        <p id="authError" class="error" role="alert"></p>
+        <button class="primary wide auth-submit" id="authSubmit">Sign in</button>
+      </form>
+
+      <form id="forgotForm" hidden>
+        <h2>Reset password</h2>
+        <p class="forgot-note">Enter the reset code from your workspace admin.</p>
+        <label>Gmail address
+          <input id="resetEmail" name="username" type="email" required maxlength="254" pattern="[A-Za-z0-9._%+\-]+@gmail\.com" placeholder="alex@gmail.com" autocomplete="username" autocapitalize="none" spellcheck="false">
+        </label>
+        <label>Reset code
+          <input id="resetCode" name="code" required minlength="6" maxlength="12" placeholder="6-character code" autocapitalize="characters" spellcheck="false">
+        </label>
+        <label>New password
+          <div class="password-wrapper"><input id="resetPassword" name="new_password" type="password" required minlength="4" maxlength="128" placeholder="4+ characters" autocomplete="new-password"><button type="button" class="link-btn toggle-password" data-target="resetPassword" aria-label="Show password" aria-pressed="false"><svg class="eye" viewBox="0 0 24 24" width="20" height="20"><path d="M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zm0 13c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z"/><path d="M12 9a3 3 0 100 6 3 3 0 000-6z"/></svg><svg class="eye-slash" viewBox="0 0 24 24" width="20" height="20" style="display:none;"><path d="M2 2l20 20" stroke="currentColor" stroke-width="2"/><path d="M12 6a9.77 9.77 0 018.49 4.5M4.21 4.21A9.77 9.77 0 0012 18a9.77 9.77 0 008.49-4.5"/></svg></button></div>
+        </label>
+        <p id="forgotError" class="error" role="alert"></p>
+        <button class="primary wide auth-submit">Update password</button>
+        <button type="button" id="forgotBack" class="ghost wide">Back to sign in</button>
+      </form>
+    </div>
+  </div>
+</section>
+
+<div id="app" hidden>
+  <header class="top">
+    <div class="top-brand">
+      <div class="brand-badge sm" aria-hidden="true">
+        <svg><use href="#todozy-logo-icon"></use></svg>
+      </div>
+      <h1>ToDozy</h1>
+    </div>
+    <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting</span></div>
+    <div class="me">
+      <button id="teamBtn" hidden>Team &amp; roles</button>
+      <button id="recordsBtn" hidden>Record &amp; time</button>
+      <div class="profile-menu">
+        <button type="button" id="profileBtn" class="av profile-trigger" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
+        <button type="button" id="meName" class="profile-email" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
+        <section id="profilePopover" class="profile-popover" role="dialog" aria-labelledby="profileEmail" hidden>
+          <strong id="profileEmail"></strong>
+          <div class="profile-detail"><span>Role</span><strong id="profileRole"></strong></div>
+          <div class="profile-detail"><span>Login time</span><time id="loginTime"></time></div>
+          <div class="profile-detail"><span>Time online</span><time id="sessionDuration">00:00:00</time></div>
+          <button type="button" id="logout" class="profile-logout">Sign out</button>
+        </section>
+      </div>
+      <button type="button" id="logoutIcon" class="logout-icon" aria-label="Sign out" title="Sign out">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-7h6a2 2 0 012 2v10a2 2 0 01-2 2h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <h2 id="dashboardTitle" class="dashboard-title"></h2>
+    <div class="toolbar">
+      <input id="search" type="search" placeholder="Search tasks, people" aria-label="Search tasks">
+      <button id="newTask" class="primary" hidden>New task</button>
+    </div>
+    <div class="board" id="board"></div>
+  </main>
+</div>
+
+<dialog id="taskDialog">
+  <form id="taskForm">
+    <h2 id="taskDialogTitle">New task</h2>
+    <label>Title <input id="fTitle" required maxlength="120"></label>
+    <label>Description <textarea id="fDesc" rows="3" maxlength="2000"></textarea></label>
+    <div class="row">
+      <label>Status
+        <select id="fStatus"><option value="todo">To do</option><option value="in_progress">In progress</option><option value="done">Done</option></select>
+      </label>
+      <label>Priority
+        <select id="fPri"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option></select>
+      </label>
+    </div>
+    <label id="assigneeField">Assignee <select id="fAssignee"></select></label>
+    <p id="taskError" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="taskCancel">Cancel</button>
+      <button class="primary">Save task</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="teamDialog">
+  <h2>Team &amp; roles</h2>
+  <table><thead><tr><th>Person</th><th>Role</th><th>Access</th></tr></thead><tbody id="teamRows"></tbody></table>
+  <dl class="legend">
+    <dt>admin</dt><dd>Everything, including changing roles.</dd>
+    <dt>manager</dt><dd>Create, assign, edit and delete any task.</dd>
+    <dt>member</dt><dd>Create tasks. Edit tasks they created or are assigned. Delete their own.</dd>
+    <dt>viewer</dt><dd>Read-only.</dd>
+  </dl>
+  <div class="actions"><button id="teamClose">Done</button></div>
+</dialog>
+
+<dialog id="recordsDialog" class="records-dialog">
+  <h2>Record &amp; time</h2>
+  <p class="records-note">Sign-in and sign-out history for managers, members, and viewers. Records are automatically deleted after 30 days.</p>
+  <p id="recordsError" class="error" role="alert"></p>
+  <div class="records-table-wrap">
+    <table>
+      <thead><tr><th>Account</th><th>Role</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
+      <tbody id="recordsRows"></tbody>
+    </table>
+  </div>
+  <div class="actions">
+    <button type="button" id="recordsRefresh">Refresh</button>
+    <button type="button" id="recordsClose">Done</button>
+  </div>
+</dialog>
+
+<div id="toasts" aria-live="polite"></div>
+<script src="bg3d.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

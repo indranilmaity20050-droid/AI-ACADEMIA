@@ -1,0 +1,470 @@
+const $ = (s) => document.querySelector(s);
+const STATUSES = [["todo", "To do"], ["in_progress", "In progress"], ["done", "Done"]];
+const ROLES = ["admin", "manager", "member", "viewer"];
+const RANK = { high: 0, medium: 1, low: 2 };
+const EMPTY = { todo: "Nothing waiting. Add a task to get started.", in_progress: "Drag a task here when work starts.", done: "Finished tasks land here." };
+const LOGIN_AT_KEY = "loginAt";
+
+const state = {
+  token: localStorage.getItem("token"), me: null, tasks: new Map(),
+  users: [], flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
+};
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const can = (p) => !!state.me && state.me.permissions.includes(p);
+
+// Mirrors backend/rbac.py. The server is the real gatekeeper; this only decides what to show.
+function canModify(task, action) {
+  if (can(`task:${action}_any`)) return true;
+  if (!can(`task:${action}_own`)) return false;
+  return task.created_by === state.me.id || (action === "update" && task.assignee_id === state.me.id);
+}
+
+async function api(path, { method = "GET", body } = {}) {
+  let res;
+  try {
+    res = await fetch("/api" + path, {
+      method,
+    headers: { "Content-Type": "application/json", ...(state.token ? { Authorization: `Bearer ${state.token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    if (err instanceof TypeError) {
+      throw new Error("Can't reach ToDozy. Start the server and open http://localhost:8000 (don't open index.html directly).");
+    }
+    throw err;
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && state.token) signOut();
+    throw new Error(typeof data.detail === "string" ? data.detail : "Check your input and try again");
+  }
+  return data;
+}
+
+function toast(msg, bad = false) {
+  const el = document.createElement("div");
+  el.className = "toast" + (bad ? " bad" : "");
+  el.textContent = msg;
+  $("#toasts").append(el);
+  setTimeout(() => el.remove(), 4000);
+}
+
+/* ---------------------------------------------------------- auth */
+let mode = "login";
+document.querySelectorAll(".tabs button").forEach((b) => (b.onclick = () => {
+  mode = b.dataset.mode;
+  document.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b));
+  $("#authSubmit").textContent = mode === "login" ? "Sign in" : "Create account";
+  $("#authPassword").autocomplete = mode === "login" ? "current-password" : "new-password";
+  $("#forgotBtn").hidden = mode !== "login";
+  $("#authError").textContent = "";
+}));
+
+$("#forgotBtn").onclick = () => {
+  const email = $("#authForm").username.value.trim();
+  if (email) $("#resetEmail").value = email;
+  $("#forgotError").textContent = "";
+  $("#authTabs").hidden = true;
+  $("#authForm").hidden = true;
+  $("#forgotForm").hidden = false;
+};
+
+$("#forgotBack").onclick = () => {
+  $("#authTabs").hidden = false;
+  $("#authForm").hidden = false;
+  $("#forgotForm").hidden = true;
+};
+
+// Password visibility toggle
+document.querySelectorAll(".toggle-password").forEach((toggle) => {
+  const pwdInput = document.getElementById(toggle.dataset.target);
+  if (pwdInput) {
+    toggle.onclick = () => {
+      const visible = pwdInput.type === "text";
+      pwdInput.type = visible ? "password" : "text";
+      toggle.dataset.visible = (!visible).toString();
+      toggle.setAttribute("aria-label", visible ? "Show password" : "Hide password");
+      toggle.setAttribute("aria-pressed", (!visible).toString());
+      const eye = toggle.querySelector(".eye");
+      const slash = toggle.querySelector(".eye-slash");
+      if (eye && slash) {
+        eye.style.display = visible ? "block" : "none";
+        slash.style.display = visible ? "none" : "block";
+      }
+    };
+  }
+});
+
+$("#forgotForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    await api("/auth/reset-password", {
+      method: "POST",
+      body: {
+        username: f.get("username"),
+        code: f.get("code").trim().toUpperCase(),
+        new_password: f.get("new_password"),
+      },
+    });
+    const email = f.get("username");
+    e.target.reset();
+ 
+    $("#authTabs").hidden = false;
+    $("#authForm").hidden = false;
+    $("#forgotForm").hidden = true;
+    $("#authForm").username.value = email;
+    $("#authError").textContent = "";
+    toast("Password updated. Sign in with your new password.");
+  } catch (err) { $("#forgotError").textContent = err.message; }
+};
+
+$("#authForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  try {
+    const r = await api(`/auth/${mode}`, { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
+    state.token = r.token; state.me = r.user;
+    localStorage.setItem("token", r.token);
+    localStorage.setItem(LOGIN_AT_KEY, String(Date.parse(r.login_at)));
+    e.target.reset();
+    await start();
+  } catch (err) { $("#authError").textContent = err.message; }
+};
+
+async function signOut() {
+  const token = state.token;
+  if (token) {
+    try {
+      const response = await fetch("/api/auth/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) throw new Error(`Server returned ${response.status}`);
+    } catch (error) {
+      console.error("Could not save sign-out time:", error);
+      toast("Couldn't save the sign-out time. Signing out locally.", true);
+    }
+  }
+  state.token = null; state.me = null; state.tasks.clear();
+  localStorage.removeItem("token");
+  localStorage.removeItem(LOGIN_AT_KEY);
+  closeProfile();
+  state.ws?.close();
+  document.body.classList.remove("app-active");
+  $("#app").hidden = true; $("#auth").hidden = false;
+}
+$("#logout").onclick = signOut;
+$("#logoutIcon").onclick = signOut;
+
+function formatDuration(totalSeconds) {
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+function updateSessionDetails() {
+  const loginAt = Number(localStorage.getItem(LOGIN_AT_KEY));
+  if (!Number.isFinite(loginAt) || loginAt <= 0) return;
+  const loginDate = new Date(loginAt);
+  $("#loginTime").textContent = [loginDate.getHours(), loginDate.getMinutes(), loginDate.getSeconds()]
+    .map((part) => String(part).padStart(2, "0")).join(":");
+  $("#sessionDuration").textContent = formatDuration(Math.max(0, Math.floor((Date.now() - loginAt) / 1000)));
+}
+
+function closeProfile() {
+  $("#profilePopover").hidden = true;
+  $("#profileBtn").setAttribute("aria-expanded", "false");
+  $("#meName").setAttribute("aria-expanded", "false");
+}
+
+function toggleProfile() {
+  const popover = $("#profilePopover");
+  const open = popover.hidden;
+  popover.hidden = !open;
+  $("#profileBtn").setAttribute("aria-expanded", String(open));
+  $("#meName").setAttribute("aria-expanded", String(open));
+  if (open) updateSessionDetails();
+}
+
+$("#profileBtn").onclick = toggleProfile;
+$("#meName").onclick = toggleProfile;
+
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".profile-menu")) closeProfile();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") closeProfile();
+});
+setInterval(() => {
+  if (!$("#profilePopover").hidden) updateSessionDetails();
+}, 1000);
+
+async function loadTasks() { state.tasks = new Map((await api("/tasks")).map((t) => [t.id, t])); }
+async function loadUsers() { state.users = can("task:assign") ? await api("/users") : []; }
+
+async function start() {
+  document.body.classList.add("app-active");
+  $("#auth").hidden = true; $("#app").hidden = false;
+  await Promise.all([loadTasks(), loadUsers()]);
+  state.hasRenderedBoard = false;
+  render(); connect();
+}
+
+/* ---------------------------------------------------------- websocket */
+function setLive(on) {
+  $("#live").classList.toggle("on", on);
+  $("#liveText").textContent = on ? "Live" : "Reconnecting";
+}
+
+function connect() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  const ws = new WebSocket(`${proto}://${location.host}/ws?token=${encodeURIComponent(state.token)}`);
+  state.ws = ws;
+  ws.onopen = () => { state.retry = 0; setLive(true); };
+  ws.onmessage = (e) => handle(JSON.parse(e.data));
+  ws.onclose = () => {
+    setLive(false);
+    if (!state.token) return;
+    setTimeout(async () => {
+      if (!state.token) return;
+      try { await loadTasks(); render(); } catch {}   // catch up on anything missed while offline
+      if (state.token) connect();
+    }, Math.min(1000 * 2 ** state.retry++, 10000));
+  };
+}
+setInterval(() => state.ws?.readyState === 1 && state.ws.send('{"type":"ping"}'), 25000);
+
+async function handle(msg) {
+  const mine = (by) => by === state.me.username;
+  switch (msg.type) {
+    case "task_created":
+    case "task_updated": {
+      state.tasks.set(msg.task.id, msg.task);
+      if (!mine(msg.by)) {
+        state.flash.add(msg.task.id);
+        toast(`${msg.by} ${msg.type === "task_created" ? "added" : "updated"} “${msg.task.title}”`);
+      }
+      render(); state.flash.clear();
+      break;
+    }
+    case "task_deleted":
+      state.tasks.delete(msg.id); render();
+      if (!mine(msg.by)) toast(`${msg.by} deleted “${msg.title}”`);
+      break;
+    case "users_changed": await loadUsers().catch(() => {}); renderTeam(); break;
+    case "role_changed":
+      state.me = await api("/me");
+      await loadUsers().catch(() => {});
+      render(); toast(`Your role is now ${msg.role}`);
+      break;
+  }
+}
+
+/* ---------------------------------------------------------- rendering */
+function card(t) {
+  const edit = canModify(t, "update"), del = canModify(t, "delete");
+  return `<article class="card ${state.flash.has(t.id) ? "flash" : ""}" data-id="${t.id}" data-pri="${t.priority}" draggable="${edit}">
+    <h3>${esc(t.title)}</h3>
+    ${t.description ? `<p>${esc(t.description)}</p>` : ""}
+    <footer>
+      <span class="pri">${t.priority}</span>
+      <span class="who">${t.assignee_name ? esc(t.assignee_name) : "Unassigned"}</span>
+      ${edit || del ? `<span class="acts">${edit ? '<button data-act="edit">Edit</button>' : ""}${del ? '<button data-act="delete">Delete</button>' : ""}</span>` : ""}
+    </footer></article>`;
+}
+
+function render() {
+  if (!state.me) return;
+  const meName = $("#meName");
+  meName.textContent = state.me.username;
+  meName.title = "Open account profile";
+  meName.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
+  const profileBtn = $("#profileBtn");
+  profileBtn.textContent = state.me.username.split("@")[0].split(/[._+-]/)[0].slice(0, 2);
+  profileBtn.title = `${state.me.username} (${state.me.role})`;
+  profileBtn.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
+  const roleTitle = state.me.role.charAt(0).toUpperCase() + state.me.role.slice(1);
+  $("#dashboardTitle").textContent = `${roleTitle} Dashboard`;
+  $("#profileEmail").textContent = state.me.username;
+  $("#profileRole").textContent = state.me.role;
+  $("#newTask").hidden = !can("task:create");
+  $("#teamBtn").hidden = !can("user:manage");
+  $("#recordsBtn").hidden = !can("user:manage");
+  const q = state.query.toLowerCase();
+  const all = [...state.tasks.values()].filter((t) =>
+    !q || `${t.title} ${t.description} ${t.assignee_name || ""}`.toLowerCase().includes(q));
+  $("#board").innerHTML = STATUSES.map(([key, label]) => {
+    const items = all.filter((t) => t.status === key)
+      .sort((a, b) => RANK[a.priority] - RANK[b.priority] || b.updated_at.localeCompare(a.updated_at));
+    return `<section class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}">
+      <h2>${label}<span class="count">${items.length}</span></h2>
+      <div class="stack">${items.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div></section>`;
+  }).join("");
+  state.hasRenderedBoard = true;
+}
+
+$("#search").oninput = (e) => { state.query = e.target.value; render(); };
+
+/* ---------------------------------------------------------- board interactions */
+const board = $("#board");
+
+board.addEventListener("animationend", (e) => {
+  if (e.target.matches(".lane-enter")) e.target.classList.remove("lane-enter");
+});
+
+board.addEventListener("pointermove", (e) => {
+  if (e.pointerType === "touch" || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const lane = e.target.closest(".lane");
+  if (!lane) return;
+  const rect = lane.getBoundingClientRect();
+  const x = (e.clientX - rect.left) / rect.width - 0.5;
+  const y = (e.clientY - rect.top) / rect.height - 0.5;
+  lane.style.setProperty("--cursor-shift-x", `${(x * 5).toFixed(2)}px`);
+  lane.style.setProperty("--cursor-shift-y", `${(y * 5).toFixed(2)}px`);
+  lane.style.setProperty("--cursor-tilt-x", `${(x * 1.5).toFixed(2)}deg`);
+  lane.style.setProperty("--cursor-tilt-y", `${(-y * 1.5).toFixed(2)}deg`);
+});
+
+board.addEventListener("pointerout", (e) => {
+  const lane = e.target.closest(".lane");
+  if (!lane || (e.relatedTarget && lane.contains(e.relatedTarget))) return;
+  ["--cursor-shift-x", "--cursor-shift-y", "--cursor-tilt-x", "--cursor-tilt-y"]
+    .forEach((property) => lane.style.removeProperty(property));
+});
+
+board.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-act]");
+  if (!btn) return;
+  const task = state.tasks.get(+btn.closest(".card").dataset.id);
+  if (btn.dataset.act === "edit") return openTask(task);
+  if (!confirm(`Delete “${task.title}”?`)) return;
+  try { await api(`/tasks/${task.id}`, { method: "DELETE" }); state.tasks.delete(task.id); render(); }
+  catch (err) { toast(err.message, true); }
+});
+
+board.addEventListener("dragstart", (e) => {
+  const c = e.target.closest(".card"); if (!c) return;
+  e.dataTransfer.setData("text/plain", c.dataset.id); c.classList.add("drag");
+});
+board.addEventListener("dragend", () => document.querySelectorAll(".drag,.over").forEach((el) => el.classList.remove("drag", "over")));
+board.addEventListener("dragover", (e) => { const l = e.target.closest(".lane"); if (l) { e.preventDefault(); l.classList.add("over"); } });
+board.addEventListener("dragleave", (e) => { const l = e.target.closest(".lane"); if (l && !l.contains(e.relatedTarget)) l.classList.remove("over"); });
+board.addEventListener("drop", async (e) => {
+  e.preventDefault();
+  const lane = e.target.closest(".lane"); lane?.classList.remove("over");
+  const task = state.tasks.get(+e.dataTransfer.getData("text/plain"));
+  if (!lane || !task || task.status === lane.dataset.status) return;
+  try {
+    const t = await api(`/tasks/${task.id}`, { method: "PATCH", body: { status: lane.dataset.status } });
+    state.tasks.set(t.id, t); render();
+  } catch (err) { toast(err.message, true); }
+});
+
+/* ---------------------------------------------------------- task dialog */
+function openTask(task) {
+  $("#taskForm").dataset.id = task?.id ?? "";
+  $("#taskDialogTitle").textContent = task ? "Edit task" : "New task";
+  $("#fTitle").value = task?.title ?? "";
+  $("#fDesc").value = task?.description ?? "";
+  $("#fStatus").value = task?.status ?? "todo";
+  $("#fPri").value = task?.priority ?? "medium";
+  $("#assigneeField").hidden = !can("task:assign");
+  $("#fAssignee").innerHTML = `<option value="">Unassigned</option>` +
+    state.users.map((u) => `<option value="${u.id}">${esc(u.username)} (${u.role})</option>`).join("");
+  $("#fAssignee").value = task?.assignee_id ?? "";
+  $("#taskError").textContent = "";
+  $("#taskDialog").showModal();
+}
+$("#newTask").onclick = () => openTask(null);
+$("#taskCancel").onclick = () => $("#taskDialog").close();
+
+$("#taskForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const id = e.target.dataset.id;
+  const body = { title: $("#fTitle").value.trim(), description: $("#fDesc").value.trim(), status: $("#fStatus").value, priority: $("#fPri").value };
+  if (can("task:assign")) body.assignee_id = $("#fAssignee").value ? +$("#fAssignee").value : null;
+  try {
+    const t = await api(id ? `/tasks/${id}` : "/tasks", { method: id ? "PATCH" : "POST", body });
+    state.tasks.set(t.id, t); render(); $("#taskDialog").close();
+  } catch (err) { $("#taskError").textContent = err.message; }
+};
+
+/* ---------------------------------------------------------- team dialog (admin) */
+function renderTeam() {
+  if (!$("#teamDialog").open) return;
+  $("#teamRows").innerHTML = state.users.map((u) => `<tr>
+    <td>${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
+    <td><select data-uid="${u.id}" ${u.id === state.me.id ? "disabled" : ""}>
+      ${ROLES.map((r) => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
+    <td>${u.id === state.me.id ? "—" : `<button type="button" data-reset-uid="${u.id}">Reset code</button>`}</td></tr>`).join("");
+}
+$("#teamBtn").onclick = async () => { await loadUsers(); $("#teamDialog").showModal(); renderTeam(); };
+$("#teamClose").onclick = () => $("#teamDialog").close();
+
+function formatRecordTime(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+
+function formatRecordDuration(start, end) {
+  const startMs = Date.parse(start);
+  const endMs = end ? Date.parse(end) : Date.now();
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "—";
+  const totalSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+}
+
+async function loadLoginRecords() {
+  $("#recordsError").textContent = "";
+  $("#recordsRows").innerHTML = `<tr><td colspan="5">Loading records…</td></tr>`;
+  try {
+    const records = await api("/admin/login-records");
+    $("#recordsRows").innerHTML = records.map((record) => `<tr>
+      <td>${esc(record.username)}</td>
+      <td>${esc(record.role)}</td>
+      <td>${esc(formatRecordTime(record.login_at))}</td>
+      <td>${record.logout_at ? esc(formatRecordTime(record.logout_at)) : "Still signed in"}</td>
+      <td>${formatRecordDuration(record.login_at, record.logout_at)}</td>
+    </tr>`).join("") || `<tr><td colspan="5">No login records yet.</td></tr>`;
+  } catch (error) {
+    $("#recordsRows").innerHTML = "";
+    $("#recordsError").textContent = error.message;
+  }
+}
+
+$("#recordsBtn").onclick = async () => {
+  $("#recordsDialog").showModal();
+  await loadLoginRecords();
+};
+$("#recordsRefresh").onclick = loadLoginRecords;
+$("#recordsClose").onclick = () => $("#recordsDialog").close();
+
+$("#teamRows").onchange = async (e) => {
+  const sel = e.target.closest("select"); if (!sel) return;
+  try { await api(`/users/${sel.dataset.uid}/role`, { method: "PATCH", body: { role: sel.value } }); toast("Role updated"); }
+  catch (err) { toast(err.message, true); await loadUsers(); renderTeam(); }
+};
+$("#teamRows").onclick = async (e) => {
+  const btn = e.target.closest("[data-reset-uid]"); if (!btn) return;
+  try {
+    const r = await api(`/users/${btn.dataset.resetUid}/reset-code`, { method: "POST" });
+    toast(`Reset code for user: ${r.code}`, false);
+  } catch (err) { toast(err.message, true); }
+};
+
+/* ---------------------------------------------------------- boot */
+(async () => {
+  if (!state.token) return;
+  try {
+    state.me = await api("/me");
+    if (!localStorage.getItem(LOGIN_AT_KEY)) localStorage.setItem(LOGIN_AT_KEY, String(Date.now()));
+    await start();
+  } catch { signOut(); }
+})();
