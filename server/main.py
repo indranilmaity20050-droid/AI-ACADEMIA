@@ -35,6 +35,7 @@ BACKEND_URL = os.getenv("BACKEND_URL", "http://localhost:8000")
 DEFAULT_CORS_ORIGINS = (
     "http://localhost:5500",
     "http://127.0.0.1:5500",
+    "https://ai-academia-7j2llztlv-indranil9.vercel.app",
     "https://todozy.vercel.app",
 )
 CORS_ORIGINS = tuple(
