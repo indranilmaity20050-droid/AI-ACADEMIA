@@ -284,8 +284,10 @@ function card(t) {
     <h3>${esc(t.title)}</h3>
     ${t.description ? `<p>${esc(t.description)}</p>` : ""}
     <footer>
-      <span class="pri">${t.priority}</span>
-      <span class="user-badge">${esc(userLabel)}</span>
+      <span class="card-meta">
+        <span class="pri">${t.priority}</span>
+        <span class="user-badge" title="${esc(userLabel)}">${esc(userLabel)}</span>
+      </span>
       ${edit || del ? `<span class="acts">${edit ? '<button data-act="edit">Edit</button>' : ""}${del ? '<button data-act="delete">Delete</button>' : ""}</span>` : ""}
     </footer></article>`;
 }
