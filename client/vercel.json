@@ -16,9 +16,17 @@
     {
       "src": "favicon.png",
       "use": "@vercel/static"
+    },
+    {
+      "src": "favicon.svg",
+      "use": "@vercel/static"
     }
   ],
   "routes": [
+    {
+      "src": "/favicon.svg",
+      "dest": "/favicon.svg"
+    },
     {
       "src": "/favicon.png",
       "dest": "/favicon.png"
