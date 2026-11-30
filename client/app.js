@@ -30,6 +30,7 @@ const state = {
   attendanceMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   attendanceData: null, attendanceTargetUser: null, attendanceMode: "attendance",
   recordsView: "records", adminAttendanceUsers: [], adminLeaveRequests: [],
+  pendingTaskAssignments: [], taskAuditRecords: [],
   expandedBoardColumns: new Set(),
   flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
 };
@@ -197,6 +198,7 @@ async function signOut(options = {}) {
     }
   }
   state.token = null; state.me = null; state.tasks.clear();
+  state.pendingTaskAssignments = [];
   state.todayWork = null; state.todayWorkDate = ""; state.todayWorkFetchedAt = 0; state.todayWorkError = "";
   state.attendanceData = null; state.attendanceTargetUser = null;
   localStorage.removeItem("token");
@@ -204,6 +206,7 @@ async function signOut(options = {}) {
   localStorage.removeItem(LOGIN_AT_KEY);
   delete document.body.dataset.role;
   closeProfile();
+  if ($("#taskAssignedDialog").open) $("#taskAssignedDialog").close();
   if ($("#attendanceDialog").open) $("#attendanceDialog").close();
   state.ws?.close();
   if ($("#promotionDialog").open) $("#promotionDialog").close();
@@ -531,6 +534,7 @@ async function start() {
   $("#app").hidden = false;
   render(); connect();
   maybeShowPendingPromotion();
+  await loadPendingTaskAssignments();
 }
 
 function maybeShowPendingPromotion() {
@@ -588,11 +592,16 @@ async function handle(msg) {
         toast(`${msg.by} ${msg.type === "task_created" ? "added" : "updated"} “${msg.task.title}”`);
       }
       render(); state.flash.clear();
+      if (can("user:manage") && $("#tasksRecordDialog").open) await loadTaskAuditRecords();
       break;
     }
     case "task_deleted":
       state.tasks.delete(msg.id); render();
       if (!mine(msg.by)) toast(`${msg.by} deleted “${msg.title}”`);
+      if (can("user:manage") && $("#tasksRecordDialog").open) await loadTaskAuditRecords();
+      break;
+    case "task_assigned":
+      if (msg.notification) enqueueTaskAssignment(msg.notification);
       break;
     case "users_changed":
       await loadUsers().catch(() => {});
@@ -688,7 +697,7 @@ function card(t) {
   return `<article class="card ${state.flash.has(t.id) ? "flash" : ""}" data-id="${t.id}" data-pri="${t.priority}" draggable="${edit}" tabindex="0" aria-label="Task: ${esc(t.title)}. Press Enter to view details." aria-haspopup="dialog">
     <div class="card-heading">
       <h3>${esc(t.title)}</h3>
-      <span class="pri">${esc(t.priority)}</span>
+      <span class="pri" data-pri="${esc(t.priority)}">${esc(t.priority)}</span>
     </div>
     <div class="card-people">
       <span title="${esc(attributionLabel)}: ${esc(assigner)}"><b>${t.assigned_by_name ? "Assigned by" : "Created by"}</b><span>${esc(assigner)}</span></span>
@@ -722,6 +731,7 @@ function render() {
   $("#profileEmail").textContent = state.me.username;
   $("#newTask").hidden = !can("task:create");
   const canManageUsers = can("user:manage");
+  $("#tasksRecordBtn").hidden = !canManageUsers;
   $("#attendanceBtn").hidden = canManageUsers || !["manager", "member", "viewer"].includes(state.me.role);
   $("#statusBtn").hidden = !canManageUsers;
   $("#teamBtn").hidden = !canManageUsers;
@@ -840,7 +850,7 @@ function openTaskDetails(task) {
   $("#taskDetailsBody").innerHTML = `
     <div class="task-detail-badges">
       <span class="task-status-badge" data-status="${esc(task.status)}">${esc(statusLabel)}</span>
-      <span class="pri">${esc(task.priority)}</span>
+      <span class="pri" data-pri="${esc(task.priority)}">${esc(task.priority)}</span>
     </div>
     <p class="task-detail-description">${task.description ? esc(task.description) : "No description provided."}</p>
     <dl class="task-detail-meta">
@@ -885,6 +895,72 @@ $("#taskDetailsActions").onclick = async (e) => {
     await deleteTask(task);
   }
 };
+
+function enqueueTaskAssignment(notification) {
+  const notificationId = Number(notification.id);
+  if (!Number.isFinite(notificationId) ||
+      state.pendingTaskAssignments.some((item) => Number(item.id) === notificationId)) return;
+  state.pendingTaskAssignments.push(notification);
+  state.pendingTaskAssignments.sort((a, b) =>
+    String(a.assigned_at || "").localeCompare(String(b.assigned_at || "")) || Number(a.id) - Number(b.id));
+  showNextTaskAssignment();
+}
+
+function showNextTaskAssignment() {
+  const notification = state.pendingTaskAssignments[0];
+  if (!notification || $("#taskAssignedDialog").open) return;
+  if ($("#promotionDialog").open || $("#taskDialog").open || $("#taskDetailsDialog").open) return;
+  $("#taskAssignedDialog").dataset.notificationId = notification.id;
+  const statusLabel = STATUSES.find(([status]) => status === notification.status)?.[1] || notification.status;
+  $("#assignedTaskTitle").textContent = notification.task_title;
+  $("#assignedTaskBadges").innerHTML = `
+    <span class="task-status-badge" data-status="${esc(notification.status)}">${esc(statusLabel)}</span>
+    <span class="pri" data-pri="${esc(notification.priority)}">${esc(notification.priority)}</span>`;
+  $("#assignedTaskDescription").textContent =
+    notification.task_description || "No description provided.";
+  $("#assignedTaskBy").textContent = notification.assigned_by_email || "—";
+  $("#assignedTaskAt").textContent = formatTaskTimestamp(notification.assigned_at);
+  $("#taskAssignedError").textContent = "";
+  $("#taskAssignedDialog").showModal();
+}
+
+async function loadPendingTaskAssignments() {
+  try {
+    const notifications = await api("/me/task-assignment-notifications");
+    notifications.forEach(enqueueTaskAssignment);
+  } catch (error) {
+    toast(`Couldn't load task assignment notifications: ${error.message}`, true);
+  }
+}
+
+$("#taskAssignedDialog").addEventListener("cancel", (event) => event.preventDefault());
+$("#taskAssignedDialog").addEventListener("close", showNextTaskAssignment);
+$("#taskAssignedAck").onclick = async () => {
+  const notificationId = Number($("#taskAssignedDialog").dataset.notificationId);
+  const notification = state.pendingTaskAssignments.find((item) => Number(item.id) === notificationId);
+  if (!notification) return;
+  const button = $("#taskAssignedAck");
+  button.disabled = true;
+  $("#taskAssignedError").textContent = "";
+  try {
+    await api("/me/ack-task-assignment", {
+      method: "POST",
+      body: { notification_id: notification.id },
+    });
+    state.pendingTaskAssignments = state.pendingTaskAssignments.filter(
+      (item) => Number(item.id) !== Number(notification.id),
+    );
+    $("#taskAssignedDialog").close();
+  } catch (error) {
+    $("#taskAssignedError").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+["#promotionDialog", "#taskDialog", "#taskDetailsDialog"].forEach((selector) => {
+  $(selector).addEventListener("close", showNextTaskAssignment);
+});
 
 function openTask(task) {
   $("#taskForm").dataset.id = task?.id ?? "";
@@ -980,6 +1056,47 @@ function formatRecordTime(value) {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
+
+async function loadTaskAuditRecords() {
+  if (!can("user:manage")) return;
+  $("#tasksRecordError").textContent = "";
+  $("#tasksRecordRows").innerHTML = '<tr><td colspan="7">Loading task activity…</td></tr>';
+  try {
+    state.taskAuditRecords = await api("/admin/tasks-records");
+    const activityLabels = {
+      created: "Created",
+      assigned: "Assigned",
+      unassigned: "Unassigned",
+      status_changed: "Status changed",
+      deleted: "Deleted",
+    };
+    $("#tasksRecordRows").innerHTML = state.taskAuditRecords.length
+      ? state.taskAuditRecords.map((record) => {
+        const statusLabel = STATUSES.find(([status]) => status === record.status)?.[1] || record.status;
+        return `<tr>
+          <td data-label="Task title">${esc(record.task_title)}</td>
+          <td data-label="Activity">${esc(activityLabels[record.activity] || record.activity)}</td>
+          <td data-label="Priority"><span class="pri" data-pri="${esc(record.priority)}">${esc(record.priority)}</span></td>
+          <td data-label="Assigned to">${esc(record.assignee_email)}</td>
+          <td data-label="Assigned / Created by">${esc(record.actor_email)}</td>
+          <td data-label="Assigned / Created time">${esc(formatRecordTime(record.event_at))}</td>
+          <td data-label="Current status">${esc(statusLabel)}</td>
+        </tr>`;
+      }).join("")
+      : '<tr><td colspan="7">No task activity recorded yet.</td></tr>';
+  } catch (error) {
+    $("#tasksRecordRows").innerHTML = '<tr><td colspan="7">Task activity could not be loaded.</td></tr>';
+    $("#tasksRecordError").textContent = error.message;
+  }
+}
+
+$("#tasksRecordBtn").onclick = async () => {
+  if (!can("user:manage")) return;
+  $("#tasksRecordDialog").showModal();
+  await loadTaskAuditRecords();
+};
+$("#tasksRecordRefresh").onclick = loadTaskAuditRecords;
+$("#tasksRecordClose").onclick = () => $("#tasksRecordDialog").close();
 
 function recordLocalDate(value) {
   const date = new Date(value);

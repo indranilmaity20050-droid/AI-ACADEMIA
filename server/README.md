@@ -34,13 +34,14 @@ Admins can use "New Requisition" to directly enroll a manager or member; each en
 Admins can use "Record & time" to inspect each member, manager, and viewer login session separately, with per-account entry numbers, login/logout times, durations, and account/date filters. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
 Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review the latest session. Expand a user to view every retained login/logout entry and daily login counts.
 From "Status", admins can immediately sign out non-admin accounts, optionally apply an inactive cooldown, temporarily or indefinitely block access, or soft-delete an account. Timed restrictions expire automatically; admins can lift inactive/block/delete restrictions early. Deleted accounts and their login/task history remain stored, and restoring an account preserves its existing role.
+Admins can use "Tasks Record" beside "New task" to review task creation, assignment, status-change, and deletion activity. Task assignment notifications are saved for assignees while offline and remain queued until acknowledged.
 
 ## Roles
 
 | Permission            | admin | manager | member        | viewer |
 |-----------------------|:-----:|:-------:|:-------------:|:------:|
 | View tasks            | yes   | yes     | yes           | yes    |
-| Create tasks          | yes   | yes     | yes           | no     |
+| Create tasks          | yes   | yes     | yes           | yes    |
 | Assign tasks          | yes   | yes     | no            | no     |
 | Edit tasks            | any   | any     | created/assigned | no  |
 | Delete tasks          | any   | any     | created       | no     |
@@ -51,7 +52,7 @@ Permissions live in `server/rbac.py`. The server enforces them on every request.
 ## How real time works
 
 1. The client opens `ws://host/ws?token=<JWT>`. The server validates the token and its active login-session record before accepting.
-2. REST calls (`POST/PATCH/DELETE /api/tasks`) write to Neon PostgreSQL, then the in-memory `Hub` broadcasts `task_created`, `task_updated` or `task_deleted` to connected clients.
+2. REST calls (`POST/PATCH/DELETE /api/tasks`) write to Neon PostgreSQL, then the in-memory `Hub` broadcasts `task_created`, `task_updated` or `task_deleted` to connected clients. New and reassigned tasks also create persistent assignment notifications and send `task_assigned` to the assignee when online.
 3. Presence, role changes, account revocation, and login/logout updates use the same socket. Admin session views refresh when a login or logout is recorded. Inactive, blocked, and deleted actions close active sessions and invalidate their tokens; blocked/deleted accounts and timed inactive cooldowns are rejected at login and on API access.
 4. On disconnect the client reconnects with backoff and re-fetches tasks to catch up.
 
@@ -63,7 +64,7 @@ Permissions live in `server/rbac.py`. The server enforces them on every request.
 
 ## Database
 
-The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_URL`) from the process environment or `server/.env`, then creates the required tables and index on startup. Existing user tables are migrated to include account status, moderation action/expiration, and forced-logout timestamps. Use Neon’s pooled connection string for serverless deployments. The former local `tasks.db` database is not used.
+The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_URL`) from the process environment or `server/.env`, then creates the required tables and indexes on startup. Existing user tables are migrated to include account moderation, avatar, and pending task-assignment fields; task activity is backfilled into `task_audit_logs` when that log is first installed. Use Neon’s pooled connection string for serverless deployments. The former local `tasks.db` database is not used.
 
 ## Before production
 

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
 </head>
 <body>
 <canvas id="bg3d" aria-hidden="true"></canvas>
@@ -183,6 +183,7 @@
     <div class="toolbar">
       <input id="search" type="search" placeholder="Search tasks, people" aria-label="Search tasks">
       <button id="newTask" class="primary" hidden>New task</button>
+      <button id="tasksRecordBtn" hidden>Tasks Record</button>
     </div>
     <div class="board" id="board"></div>
   </main>
@@ -273,6 +274,42 @@
     <div id="taskDetailsActions" class="actions"></div>
     <div class="actions"><button type="button" id="taskDetailsClose">Done</button></div>
   </div>
+</dialog>
+
+<dialog id="taskAssignedDialog" class="task-assigned-dialog" aria-labelledby="taskAssignedTitle">
+  <header class="dialog-header">
+    <h2 id="taskAssignedTitle">Task Assigned</h2>
+  </header>
+  <section class="task-assignment-content">
+    <h3 id="assignedTaskTitle"></h3>
+    <div id="assignedTaskBadges" class="task-detail-badges"></div>
+    <p id="assignedTaskDescription" class="task-detail-description"></p>
+    <dl class="task-detail-meta task-assignment-meta">
+      <div><dt>Assigned by</dt><dd id="assignedTaskBy"></dd></div>
+      <div><dt>Assigned at</dt><dd id="assignedTaskAt"></dd></div>
+    </dl>
+    <p id="taskAssignedError" class="error" role="alert"></p>
+    <div class="actions"><button type="button" id="taskAssignedAck" class="primary">Got it</button></div>
+  </section>
+</dialog>
+
+<dialog id="tasksRecordDialog" class="records-dialog tasks-record-dialog">
+  <header class="dialog-header">
+    <h2>Tasks Record</h2>
+    <div class="dialog-header-actions">
+      <button type="button" id="tasksRecordRefresh">Refresh</button>
+      <button type="button" class="dialog-close" data-close-dialog aria-label="Close Tasks Record">×</button>
+    </div>
+  </header>
+  <p class="records-note">Task creation, assignment, status changes, and deletion activity.</p>
+  <p id="tasksRecordError" class="error" role="alert"></p>
+  <div class="records-table-wrap">
+    <table>
+      <thead><tr><th>Task title</th><th>Activity</th><th>Priority</th><th>Assigned to</th><th>Assigned / Created by</th><th>Assigned / Created time</th><th>Current status</th></tr></thead>
+      <tbody id="tasksRecordRows"></tbody>
+    </table>
+  </div>
+  <div class="actions dialog-footer"><button type="button" id="tasksRecordClose">Done</button></div>
 </dialog>
 
 <dialog id="teamDialog" class="team-dialog">
@@ -491,6 +528,6 @@
 <div id="toasts" aria-live="polite"></div>
 <script src="bg3d.js?v=5"></script>
 <script>window.TODOZY_BACKEND_URL = "https://todozy.onrender.com";</script>
-<script src="app.js?v=5"></script>
+<script src="app.js?v=6"></script>
 </body>
 </html>
