@@ -16,6 +16,7 @@ const state = {
   users: [], userStatuses: [], statusFilter: "all", loginRecords: [],
   expandedStatusUsers: new Set(), statusSessions: new Map(),
   statusSessionLoading: new Set(), statusSessionErrors: new Map(),
+  expandedBoardColumns: new Set(),
   flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
 };
 
@@ -215,21 +216,73 @@ function closeProfile() {
   $("#profileBtn").setAttribute("aria-expanded", "false");
 }
 
+function positionProfilePopover() {
+  const popover = $("#profilePopover");
+  if (popover.hidden) return;
+  if (window.matchMedia("(max-width: 640px)").matches) {
+    const trigger = $("#profileBtn").getBoundingClientRect();
+    popover.style.position = "fixed";
+    popover.style.top = `${trigger.bottom + 8}px`;
+    popover.style.right = "12px";
+    popover.style.left = "auto";
+  } else {
+    ["position", "top", "right", "left"].forEach((property) => popover.style.removeProperty(property));
+  }
+}
+
 function toggleProfile() {
   const popover = $("#profilePopover");
   const open = popover.hidden;
   popover.hidden = !open;
   $("#profileBtn").setAttribute("aria-expanded", String(open));
-  if (open) updateSessionDetails();
+  if (open) {
+    positionProfilePopover();
+    updateSessionDetails();
+  }
 }
 
 $("#profileBtn").onclick = toggleProfile;
+window.addEventListener("resize", positionProfilePopover);
+$("#mobileJumpBtn").onclick = () => {
+  const menu = $("#mobileJumpMenu");
+  menu.hidden = !menu.hidden;
+  $("#mobileJumpBtn").setAttribute("aria-expanded", String(!menu.hidden));
+};
+$("#mobileJumpMenu").onclick = (event) => {
+  const link = event.target.closest("[data-jump-status]");
+  if (!link) return;
+  event.preventDefault();
+  document.querySelector(`#lane-${link.dataset.jumpStatus}`)?.scrollIntoView({
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    block: "start",
+  });
+  $("#mobileJumpMenu").hidden = true;
+  $("#mobileJumpBtn").setAttribute("aria-expanded", "false");
+};
+document.addEventListener("click", (event) => {
+  const closeButton = event.target.closest("[data-close-dialog]");
+  if (closeButton) closeButton.closest("dialog")?.close();
+});
+document.querySelector('[data-footer-action="admin-control"]').onclick = async (event) => {
+  if (!can("user:manage")) return;
+  event.preventDefault();
+  if (!$("#statusDialog").open) $("#statusDialog").showModal();
+  await loadUserStatuses();
+};
 
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".profile-menu")) closeProfile();
+  if (!event.target.closest(".mobile-jump")) {
+    $("#mobileJumpMenu").hidden = true;
+    $("#mobileJumpBtn").setAttribute("aria-expanded", "false");
+  }
 });
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape") closeProfile();
+  if (event.key === "Escape") {
+    closeProfile();
+    $("#mobileJumpMenu").hidden = true;
+    $("#mobileJumpBtn").setAttribute("aria-expanded", "false");
+  }
 });
 setInterval(() => {
   if (!$("#profilePopover").hidden) updateSessionDetails();
@@ -377,15 +430,19 @@ function render() {
     !q || `${t.title} ${t.description} ${t.assignee_name || ""}`.toLowerCase().includes(q));
   $("#board").innerHTML = STATUSES.map(([key, label]) => {
     const items = all.filter((t) => t.status === key)
-      .sort((a, b) => RANK[a.priority] - RANK[b.priority] || b.updated_at.localeCompare(a.updated_at));
-    return `<section class="board-column" data-status="${key}" aria-labelledby="lane-title-${key}">
+      .sort((a, b) => (b.updated_at || "").localeCompare(a.updated_at || "") || RANK[a.priority] - RANK[b.priority]);
+    const expanded = state.expandedBoardColumns.has(key);
+    const visibleItems = expanded ? items : items.slice(0, 10);
+    return `<section class="board-column" id="lane-${key}" data-status="${key}" aria-labelledby="lane-title-${key}">
       <header class="lane-heading">
         <h2 id="lane-title-${key}">${label}</h2>
         <span class="count">${items.length}</span>
       </header>
       <div class="lane${state.hasRenderedBoard ? "" : " lane-enter"}" data-status="${key}" aria-label="${label} tasks">
-        <div class="stack">${items.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div>
-      </div>
+        <div class="stack">${visibleItems.map(card).join("") || `<p class="empty">${EMPTY[key]}</p>`}</div>
+      </div>${items.length > 10
+        ? `<button type="button" class="show-more" data-show-more="${key}" aria-expanded="${expanded}">${expanded ? "Show Less" : "Show More..."}</button>`
+        : ""}
     </section>`;
   }).join("");
   state.hasRenderedBoard = true;
@@ -395,7 +452,14 @@ $("#search").oninput = (e) => { state.query = e.target.value; render(); };
 
 /* ---------------------------------------------------------- board interactions */
 const board = $("#board");
-
+board.addEventListener("click", (e) => {
+  const toggle = e.target.closest("[data-show-more]");
+  if (!toggle) return;
+  const status = toggle.dataset.showMore;
+  if (state.expandedBoardColumns.has(status)) state.expandedBoardColumns.delete(status);
+  else state.expandedBoardColumns.add(status);
+  render();
+});
 board.addEventListener("animationend", (e) => {
   if (e.target.matches(".lane-enter")) e.target.classList.remove("lane-enter");
 });
@@ -797,12 +861,17 @@ async function loadStatusSessions(userId) {
   }
 }
 
-async function refreshUserStatus() {
+async function refreshUserStatus({ collapseSessions = false } = {}) {
   const expandedUsers = [...state.expandedStatusUsers];
+  if (collapseSessions) {
+    state.expandedStatusUsers.clear();
+    state.statusSessionLoading.clear();
+  }
   state.statusSessions.clear();
   state.statusSessionErrors.clear();
+  if (collapseSessions) renderUserStatuses();
   await loadUserStatuses();
-  await Promise.all(expandedUsers.map((userId) => loadStatusSessions(userId)));
+  if (expandedUsers.length) await Promise.all(expandedUsers.map((userId) => loadStatusSessions(userId)));
 }
 
 async function toggleStatusSessions(userId) {
@@ -831,7 +900,7 @@ $("#statusBtn").onclick = async () => {
   $("#statusDialog").showModal();
   await loadUserStatuses();
 };
-$("#statusRefresh").onclick = refreshUserStatus;
+$("#statusRefresh").onclick = () => refreshUserStatus({ collapseSessions: true });
 $("#statusClose").onclick = () => $("#statusDialog").close();
 
 let moderationTarget = null;
@@ -910,6 +979,10 @@ $("#moderationCancel").onclick = () => {
   moderationTarget = null;
   $("#moderationDialog").close();
 };
+$("#moderationBack").onclick = () => $("#moderationDialog").close();
+$("#moderationDialog").addEventListener("close", () => { moderationTarget = null; });
+$("#requisitionDialog").addEventListener("close", () => $("#requisitionForm").reset());
+$("#promotionClose").onclick = () => $("#promotionContinue").click();
 
 setInterval(() => {
   if (!$("#statusDialog").open) return;
