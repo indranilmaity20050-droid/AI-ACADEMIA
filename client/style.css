@@ -270,11 +270,88 @@ dialog.team-dialog{display:flex;flex-direction:column;width:min(820px,90vw);heig
 dialog:not([open]){display:none!important}
 dialog.team-dialog>.dialog-header,dialog.team-dialog>.legend,dialog.team-dialog>.actions{flex:0 0 auto}
 .records-note{margin:-.6rem 0 1rem;color:var(--muted);font-size:.9rem}
+.attendance-header-button{flex:0 0 auto;min-height:34px;padding:.25rem .55rem;border-radius:6px;font-size:.78rem}
+.admin-account-heading{display:inline-flex;align-items:center;gap:.45rem;min-width:0;max-width:100%;overflow-wrap:anywhere}
+.admin-account-heading>span:last-child{min-width:0;overflow-wrap:anywhere}
+.admin-avatar{display:inline-grid;flex:0 0 30px;width:30px;height:30px;place-items:center;overflow:hidden;border:1px solid #cbd5e1;border-radius:50%;background:#e2e8f0;color:#334155;font-size:.7rem;font-weight:700}
+.admin-avatar[data-avatar-type=emoji],.admin-avatar[data-avatar-type=preset]{font-size:1.05rem}
+.admin-avatar img{width:100%;height:100%;object-fit:cover}
 .records-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,.45fr);gap:.8rem;margin-bottom:.6rem}
 .records-filters label{margin:0}
 .records-filters input{margin-top:.25rem}
 .records-table-wrap{flex:1 1 auto;min-height:0;max-height:min(55vh,480px);overflow:auto}
-.records-dialog>.records-note,.records-dialog>.error,.records-dialog>.records-filters,.records-dialog>.status-controls,.records-dialog>.dialog-footer{flex:0 0 auto}
+.records-dialog>.dialog-footer,.records-dialog>.records-view-tabs{flex:0 0 auto}
+.records-view-tabs,.attendance-mode-tabs{display:flex;gap:.35rem;margin:0 0 .75rem;padding:.25rem;border-radius:9px;background:#eef2f7}
+.records-view-tabs button,.attendance-mode-tabs button{border:0;background:transparent;color:#475569}
+.records-view-tabs button[aria-selected=true],.attendance-mode-tabs button[aria-selected=true]{background:#fff;color:#14213d;font-weight:700;box-shadow:0 1px 3px rgba(15,23,42,.12)}
+.records-view-tabs #pendingLeaveBadge{display:inline-grid;min-width:1.25rem;height:1.25rem;place-items:center;margin-left:.25rem;padding:0 .25rem;border-radius:999px;background:#dc2626;color:#fff;font-size:.7rem}
+.records-view-panel{flex:1 1 auto;min-height:0}
+.records-records-panel{display:flex;flex-direction:column}
+#recordsPanel .records-table-wrap{max-height:none}
+.admin-attendance-panel{overflow:auto}
+.admin-attendance-panel .records-note{margin:0 0 .6rem}
+.admin-attendance-panel .records-table-wrap{max-height:300px;overflow:auto}
+.admin-attendance-panel h3{margin:.65rem 0 .45rem;font-size:1rem}
+.admin-leave-inbox,.admin-attendance-roster{margin-bottom:1rem}
+.admin-leave-inbox h3{display:flex;align-items:center;gap:.45rem}
+#adminLeaveCount{display:inline-grid;min-width:1.35rem;height:1.35rem;place-items:center;padding:0 .25rem;border-radius:999px;background:#fef3c7;color:#92400e;font-size:.72rem}
+.admin-leave-list,.attendance-leave-history{display:grid;gap:.45rem}
+.admin-leave-request,.attendance-leave-item{padding:.65rem;border:1px solid #e2e8f0;border-radius:9px;background:#fff}
+.admin-leave-request p,.attendance-leave-item p{margin:.35rem 0;color:#475569;overflow-wrap:anywhere}
+.admin-leave-request-account{display:flex;align-items:center;gap:.45rem;flex-wrap:wrap}
+.role-label{color:var(--muted);font-size:.78rem;text-transform:capitalize}
+.leave-review-actions{display:flex;gap:.4rem;flex-wrap:wrap}
+.leave-review-actions button{padding:.28rem .6rem;font-size:.8rem}
+.leave-review-actions button[data-review-status=approved]{border-color:#86efac;color:#166534;background:#f0fdf4}
+.leave-review-actions button[data-review-status=rejected]{border-color:#fecaca;color:#991b1b;background:#fef2f2}
+.attendance-empty{margin:.5rem 0;color:var(--muted);font-size:.88rem}
+dialog.attendance-dialog{display:flex;flex-direction:column;width:min(1100px,96vw);max-height:calc(100dvh - 32px);overflow:auto;padding:1.25rem;background:#fff;color:var(--ink);border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.4)}
+.attendance-dialog-header{position:sticky;top:-1.25rem;z-index:2;margin:-1.25rem -1.25rem .75rem;padding:1rem 1.25rem .75rem;background:#fff;border-bottom:1px solid #e2e8f0}
+.attendance-heading{display:flex;min-width:0;flex-direction:column;gap:.2rem}
+.attendance-heading h2{margin:0}
+.attendance-heading #attendanceUserLabel .admin-account-heading{font-size:.8rem;color:var(--muted)}
+.attendance-heading #attendanceUserLabel .admin-avatar{width:23px;height:23px;flex-basis:23px}
+.attendance-today{color:#475569;font-size:.8rem;white-space:nowrap}
+.attendance-month-controls{display:flex;align-items:center;justify-content:center;gap:.9rem;margin:.25rem 0 .65rem}
+.attendance-month-controls button{width:36px;height:34px;padding:0;font-size:1.35rem;line-height:1}
+.attendance-month-controls strong{min-width:160px;text-align:center}
+.attendance-mode-tabs{align-self:flex-start}
+.attendance-legend{display:flex;flex-wrap:wrap;gap:.35rem .85rem;margin:.1rem 0 .4rem;color:#475569;font-size:.76rem}
+.attendance-legend span{display:inline-flex;align-items:center;gap:.3rem}
+.attendance-legend span:before,.attendance-status-dot{width:9px;height:9px;flex:0 0 9px;border-radius:50%;background:#cbd5e1;content:""}
+.attendance-legend [data-status=present]:before{background:#16a34a}
+.attendance-legend [data-status=absent]:before{background:#dc2626}
+.attendance-legend [data-status=pending]:before{background:#d97706}
+.attendance-legend [data-status=off]:before{background:#2563eb}
+.attendance-dialog>.error{flex:0 0 auto}
+.attendance-weekdays,.attendance-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:.3rem}
+.attendance-weekdays{margin-bottom:.3rem;text-align:center;color:#64748b;font-size:.75rem;font-weight:700}
+.attendance-day-empty{min-height:1px}
+.attendance-day{display:flex;min-width:0;min-height:112px;flex-direction:column;align-items:flex-start;gap:.12rem;padding:.35rem;border:1px solid #e2e8f0;border-radius:8px;background:#fff;text-align:left;font-size:.68rem}
+.attendance-day[aria-pressed=true]{border-color:#0f766e;box-shadow:0 0 0 2px rgba(15,118,110,.18)}
+.attendance-day-number{font-size:.84rem;font-weight:700;line-height:1}
+.attendance-day .attendance-status-dot{align-self:flex-end;margin-top:-.7rem}
+.attendance-day[data-status=present] .attendance-status-dot{background:#16a34a}
+.attendance-day[data-status=absent] .attendance-status-dot{background:#dc2626}
+.attendance-day[data-status=pending] .attendance-status-dot{background:#d97706}
+.attendance-day[data-status=off] .attendance-status-dot{background:#2563eb}
+.attendance-day[data-status=future] .attendance-status-dot{background:#cbd5e1}
+.attendance-day-time{max-width:100%;color:#475569;white-space:nowrap}
+.attendance-day-time b{color:#64748b;font-size:.62rem}
+.attendance-day-total{margin-top:auto;color:#14213d;font-weight:700;white-space:nowrap}
+.attendance-day-entries{color:#64748b;font-size:.61rem;white-space:nowrap}
+.attendance-leave-panel{margin-top:.75rem;padding:.8rem;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc}
+.attendance-leave-panel h3{margin:0 0 .5rem;font-size:1rem}
+.attendance-leave-panel form[hidden]{display:none}
+.leave-request-fields{display:grid;grid-template-columns:minmax(150px,.35fr) minmax(0,.65fr);gap:.75rem}
+.leave-request-fields label{margin-bottom:.35rem}
+.leave-request-fields textarea{resize:vertical}
+.attendance-leave-item>div:first-child{display:flex;align-items:center;gap:.5rem}
+.attendance-leave-item .leave-status{padding:.1rem .4rem;border-radius:999px;background:#e2e8f0;color:#334155;font-size:.68rem;text-transform:capitalize}
+.attendance-leave-item[data-status=approved] .leave-status{background:#dcfce7;color:#166534}
+.attendance-leave-item[data-status=rejected] .leave-status{background:#fee2e2;color:#991b1b}
+.attendance-leave-item[data-status=pending] .leave-status{background:#fef3c7;color:#92400e}
+.attendance-dialog>.dialog-footer{margin-top:.75rem}
 .records-table-wrap table{font-size:.85rem}
 #recordsDialog .records-table-wrap table{min-width:780px}
 .status-controls{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
@@ -408,6 +485,7 @@ body.app-active{
   .live{flex:0 0 auto;gap:.32rem;margin:0;font-size:.77rem;white-space:nowrap}
   .mobile-header-controls{grid-area:controls;display:flex;align-items:center;justify-self:end;gap:.35rem}
   .profile-menu{gap:.3rem;margin:0}
+  .attendance-header-button{min-height:32px;padding:.18rem .42rem;font-size:.72rem}
   .mobile-jump{display:block}
   .mobile-jump>button{width:36px;min-width:36px;min-height:34px;padding:.15rem .4rem}
   .me{grid-area:actions;order:0;display:flex;flex:0 1 auto;flex-wrap:wrap;justify-content:flex-start;gap:.3rem;width:100%;min-width:0;max-width:100%;margin:0;overflow-x:clip}
@@ -423,6 +501,29 @@ body.app-active{
   .footer-grid{grid-template-columns:1fr;gap:1.5rem}
   dialog{width:calc(100vw - 24px);max-width:calc(100vw - 24px);max-height:calc(100dvh - 24px);padding:1rem}
   dialog.records-dialog{width:calc(100vw - 24px);height:calc(100dvh - 24px);max-height:calc(100dvh - 24px);padding:1rem}
+  dialog.attendance-dialog{width:calc(100vw - 16px);max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);padding:.65rem;overflow:auto}
+  .attendance-dialog-header{top:-.65rem;margin:-.65rem -.65rem .5rem;padding:.65rem .65rem .5rem}
+  .attendance-dialog-header .dialog-header-actions{gap:.2rem}
+  .attendance-dialog-header .dialog-header-actions>button{min-height:32px;padding:.25rem .4rem;font-size:.72rem}
+  .attendance-today{font-size:.68rem}
+  .attendance-month-controls{gap:.55rem;margin:.2rem 0 .45rem}
+  .attendance-month-controls strong{min-width:130px;font-size:.9rem}
+  .attendance-weekdays,.attendance-calendar{gap:2px}
+  .attendance-day{min-height:84px;gap:.08rem;padding:.2rem;border-radius:6px;font-size:.52rem}
+  .attendance-day-number{font-size:.72rem}
+  .attendance-day .attendance-status-dot{width:7px;height:7px;flex-basis:7px;margin-top:-.62rem}
+  .attendance-day-time{font-size:.5rem;letter-spacing:-.03em}
+  .attendance-day-time b{font-size:.46rem}
+  .attendance-day-total{font-size:.52rem;letter-spacing:-.04em}
+  .attendance-day-entries{font-size:.48rem}
+  .attendance-legend{gap:.25rem .5rem;font-size:.65rem}
+  .attendance-legend span:before{width:7px;height:7px;flex-basis:7px}
+  .leave-request-fields{grid-template-columns:1fr}
+  .attendance-leave-panel{padding:.55rem}
+  .records-view-tabs{margin-bottom:.55rem}
+  .admin-account-heading{gap:.3rem}
+  .admin-avatar{flex-basis:25px;width:25px;height:25px;font-size:.65rem}
+  .status-account-cell .admin-account-heading{align-items:flex-start}
   dialog.team-dialog{width:calc(100vw - 24px);height:min(86dvh,760px);max-height:calc(100dvh - 24px);padding:1rem}
   .team-table-wrap{max-height:none;overflow-x:hidden;overflow-y:auto;scrollbar-gutter:auto}
   #teamDialog .team-table{display:block;width:100%;min-width:0;table-layout:auto}

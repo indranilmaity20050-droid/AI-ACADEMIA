@@ -26,6 +26,10 @@ const state = {
   users: [], userStatuses: [], statusFilter: "all", loginRecords: [],
   expandedStatusUsers: new Set(), statusSessions: new Map(),
   statusSessionLoading: new Set(), statusSessionErrors: new Map(),
+  todayWork: null, todayWorkDate: "", todayWorkError: "", todayWorkLoading: false, todayWorkFetchedAt: 0,
+  attendanceMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
+  attendanceData: null, attendanceTargetUser: null, attendanceMode: "attendance",
+  recordsView: "records", adminAttendanceUsers: [], adminLeaveRequests: [],
   expandedBoardColumns: new Set(),
   flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
 };
@@ -153,6 +157,8 @@ $("#authForm").onsubmit = async (e) => {
   try {
     const r = await api(`/auth/${mode}`, { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
     state.token = r.token; state.me = r.user;
+    state.todayWork = null; state.todayWorkDate = ""; state.todayWorkFetchedAt = 0; state.todayWorkError = "";
+    state.attendanceData = null; state.attendanceTargetUser = null;
     localStorage.setItem("token", r.token);
     localStorage.setItem("user", JSON.stringify(r.user));
     localStorage.setItem(LOGIN_AT_KEY, String(Date.parse(r.login_at)));
@@ -191,11 +197,14 @@ async function signOut(options = {}) {
     }
   }
   state.token = null; state.me = null; state.tasks.clear();
+  state.todayWork = null; state.todayWorkDate = ""; state.todayWorkFetchedAt = 0; state.todayWorkError = "";
+  state.attendanceData = null; state.attendanceTargetUser = null;
   localStorage.removeItem("token");
   localStorage.removeItem("user");
   localStorage.removeItem(LOGIN_AT_KEY);
   delete document.body.dataset.role;
   closeProfile();
+  if ($("#attendanceDialog").open) $("#attendanceDialog").close();
   state.ws?.close();
   if ($("#promotionDialog").open) $("#promotionDialog").close();
   document.body.classList.remove("app-active");
@@ -215,11 +224,13 @@ function formatDuration(totalSeconds) {
 
 function updateSessionDetails() {
   const loginAt = Number(localStorage.getItem(LOGIN_AT_KEY));
-  if (!Number.isFinite(loginAt) || loginAt <= 0) return;
-  const loginDate = new Date(loginAt);
-  $("#loginTime").textContent = [loginDate.getHours(), loginDate.getMinutes(), loginDate.getSeconds()]
-    .map((part) => String(part).padStart(2, "0")).join(":");
-  $("#sessionDuration").textContent = formatDuration(Math.max(0, Math.floor((Date.now() - loginAt) / 1000)));
+  if (Number.isFinite(loginAt) && loginAt > 0) {
+    const loginDate = new Date(loginAt);
+    $("#loginTime").textContent = [loginDate.getHours(), loginDate.getMinutes(), loginDate.getSeconds()]
+      .map((part) => String(part).padStart(2, "0")).join(":");
+    $("#sessionDuration").textContent = formatDuration(Math.max(0, Math.floor((Date.now() - loginAt) / 1000)));
+  }
+  updateTodayWork();
 }
 
 function renderAvatarContents(element, user) {
@@ -245,6 +256,80 @@ function renderAvatarContents(element, user) {
     element.dataset.avatarType = "initials";
     element.textContent = user.username.split("@")[0].slice(0, 2).toUpperCase();
   }
+}
+
+function avatarMarkup(user, className = "admin-avatar") {
+  const type = user.avatar_type || "initials";
+  const value = user.avatar_value || "";
+  let content = esc((user.username || "?").split("@")[0].slice(0, 2).toUpperCase());
+  let style = "";
+  if (type === "image" && value.startsWith("data:image/jpeg;base64,")) {
+    content = `<img src="${esc(value)}" alt="" loading="lazy">`;
+  } else if (type === "emoji" && value) {
+    content = esc(value);
+  } else if (type === "preset" && AVATAR_PRESETS[value]) {
+    content = esc(AVATAR_PRESETS[value].emoji);
+    style = ` style="background-color:${AVATAR_PRESETS[value].background}"`;
+  }
+  return `<span class="${className}" data-avatar-type="${esc(type)}"${style}>${content}</span>`;
+}
+
+function accountCell(user, suffix = "") {
+  const username = user.username || "";
+  return `<span class="admin-account-heading">${avatarMarkup(user)}<span>${esc(username)}${suffix}</span></span>`;
+}
+
+function localDateKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+async function loadTodayWork() {
+  if (!state.me) return;
+  const current = new Date();
+  const dateKey = localDateKey(current);
+  if (state.todayWorkLoading || (
+    state.todayWorkDate === dateKey && Date.now() - state.todayWorkFetchedAt < 60000
+  )) return;
+  const start = new Date(current.getFullYear(), current.getMonth(), current.getDate());
+  const end = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
+  state.todayWorkDate = dateKey;
+  state.todayWorkLoading = true;
+  state.todayWorkError = "";
+  try {
+    state.todayWork = await api(`/me/work-summary?start_at=${encodeURIComponent(start.toISOString())}&end_at=${encodeURIComponent(end.toISOString())}`);
+    state.todayWorkDate = dateKey;
+    state.todayWorkFetchedAt = Date.now();
+  } catch (error) {
+    state.todayWork = null;
+    state.todayWorkError = error.message;
+  } finally {
+    state.todayWorkLoading = false;
+    updateTodayWork();
+  }
+}
+
+function updateTodayWork() {
+  const output = $("#todayWorkDuration");
+  if (!output) return;
+  if (!state.todayWork) {
+    output.textContent = state.todayWorkError ? "Unavailable" : "Loading…";
+    output.title = state.todayWorkError || "";
+    return;
+  }
+  const asOf = Date.parse(state.todayWork.as_of);
+  const endOfDay = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1).getTime();
+  let seconds = Number(state.todayWork.seconds) || 0;
+  if (Number.isFinite(asOf)) {
+    const now = Date.now();
+    for (const expiration of state.todayWork.active_expires_at || []) {
+      const expiresAt = Date.parse(expiration);
+      if (Number.isFinite(expiresAt)) {
+        seconds += Math.max(0, Math.floor((Math.min(now, endOfDay, expiresAt) - asOf) / 1000));
+      }
+    }
+  }
+  output.textContent = formatDuration(seconds);
+  output.title = "";
 }
 
 function renderProfileAvatar() {
@@ -422,12 +507,13 @@ document.addEventListener("keydown", (event) => {
 setInterval(() => {
   if (!$("#profilePopover").hidden) updateSessionDetails();
 }, 1000);
+setInterval(() => { loadTodayWork(); }, 60000);
 
 async function loadTasks() { state.tasks = new Map((await api("/tasks")).map((t) => [t.id, t])); }
 async function loadUsers() { state.users = can("task:assign") ? await api("/users") : []; }
 
 async function start() {
-  await Promise.all([loadTasks(), loadUsers()]);
+  await Promise.all([loadTasks(), loadUsers(), loadTodayWork()]);
   state.hasRenderedBoard = false;
   document.body.classList.add("app-active");
   $("#auth").hidden = true;
@@ -523,6 +609,30 @@ async function handle(msg) {
         renderProfileAvatar();
       }
       break;
+    case "leave_request_received":
+      if (can("user:manage")) {
+        state.adminLeaveRequests = [
+          { ...msg, status: "pending" },
+          ...state.adminLeaveRequests.filter((request) => Number(request.id) !== Number(msg.id)),
+        ];
+        renderAdminLeaveRequests();
+        if ($("#recordsDialog").open && state.recordsView === "attendance") await loadAdminAttendance();
+        toast(`${msg.username} requested leave for ${msg.leave_date}`);
+      }
+      break;
+    case "leave_request_reviewed":
+      if (can("user:manage") && $("#recordsDialog").open && state.recordsView === "attendance") {
+        await loadAdminAttendance();
+      }
+      if ($("#attendanceDialog").open && Number(state.attendanceTargetUser?.id) === Number(msg.leave_request?.user_id)) {
+        await loadAttendanceMonth();
+      }
+      break;
+    case "leave_request_updated":
+      if ($("#attendanceDialog").open && Number(state.attendanceTargetUser?.id) === Number(msg.leave_request?.user_id)) {
+        await loadAttendanceMonth();
+      }
+      break;
     case "access_revoked":
       await signOut({ serverLogout: false, message: msg.message });
       break;
@@ -556,6 +666,7 @@ function render() {
   $("#profileEmail").textContent = state.me.username;
   $("#newTask").hidden = !can("task:create");
   const canManageUsers = can("user:manage");
+  $("#attendanceBtn").hidden = canManageUsers || !["manager", "member", "viewer"].includes(state.me.role);
   $("#statusBtn").hidden = !canManageUsers;
   $("#teamBtn").hidden = !canManageUsers;
   $("#recordsBtn").hidden = !canManageUsers;
@@ -742,7 +853,7 @@ $("#taskForm").onsubmit = async (e) => {
 function renderTeam() {
   if (!$("#teamDialog").open) return;
   $("#teamRows").innerHTML = state.users.map((u) => `<tr>
-    <td data-label="Person" title="${esc(u.username)}">${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
+    <td data-label="Person" title="${esc(u.username)}">${accountCell(u, u.id === state.me.id ? " (you)" : "")}</td>
     <td data-label="Role"><select data-uid="${u.id}" ${u.id === state.me.id ? "disabled" : ""}>
       ${ROLES.map((r) => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
     <td data-label="Access">${u.id === state.me.id ? "—" : `<button type="button" data-reset-uid="${u.id}">Reset code</button>`}</td></tr>`).join("");
@@ -818,7 +929,7 @@ function renderLoginRecords() {
     (!accountFilter || record.username.toLowerCase().includes(accountFilter))
     && (!dateFilter || recordLocalDate(record.login_at) === dateFilter));
   $("#recordsRows").innerHTML = records.map((record) => `<tr>
-    <td>${esc(record.username)}</td>
+    <td>${accountCell(record)}</td>
     <td>${esc(record.role)}</td>
     <td>${record.entry_number}</td>
     <td>${esc(formatRecordTime(record.login_at))}</td>
@@ -855,13 +966,303 @@ async function loadLoginRecords() {
 }
 
 $("#recordsBtn").onclick = async () => {
+  state.recordsView = "records";
+  setRecordsView();
   $("#recordsDialog").showModal();
   await loadLoginRecords();
 };
-$("#recordsRefresh").onclick = loadLoginRecords;
+$("#recordsRefresh").onclick = () => state.recordsView === "attendance"
+  ? loadAdminAttendance()
+  : loadLoginRecords();
 $("#recordsClose").onclick = () => $("#recordsDialog").close();
 $("#recordsUserFilter").oninput = renderLoginRecords;
 $("#recordsDateFilter").oninput = renderLoginRecords;
+
+function setRecordsView() {
+  $("#recordsPanel").hidden = state.recordsView !== "records";
+  $("#adminAttendancePanel").hidden = state.recordsView !== "attendance";
+  document.querySelectorAll("[data-records-view]").forEach((button) => {
+    button.setAttribute("aria-selected", String(button.dataset.recordsView === state.recordsView));
+  });
+  if (state.recordsView === "attendance" && $("#recordsDialog").open) loadAdminAttendance();
+}
+
+document.querySelectorAll("[data-records-view]").forEach((button) => {
+  button.onclick = () => {
+    state.recordsView = button.dataset.recordsView;
+    setRecordsView();
+  };
+});
+
+function attendanceMonthWindow() {
+  const start = new Date(state.attendanceMonth.getFullYear(), state.attendanceMonth.getMonth(), 1);
+  const end = new Date(state.attendanceMonth.getFullYear(), state.attendanceMonth.getMonth() + 1, 1);
+  const query = new URLSearchParams({
+    year: String(state.attendanceMonth.getFullYear()),
+    month: String(state.attendanceMonth.getMonth() + 1),
+    start_at: start.toISOString(),
+    end_at: end.toISOString(),
+  });
+  if (state.attendanceTargetUser?.adminView) query.set("user_id", String(state.attendanceTargetUser.id));
+  return query.toString();
+}
+
+function clockTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
+
+function attendanceDaySummary(day) {
+  const start = day.getTime();
+  const end = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1).getTime();
+  const now = Date.now();
+  let seconds = 0;
+  let firstLogin = null;
+  let lastLogout = null;
+  let active = false;
+  let entries = 0;
+  for (const session of state.attendanceData?.sessions || []) {
+    const login = Date.parse(session.login_at);
+    const expiry = Date.parse(session.expires_at);
+    const logout = session.logout_at ? Date.parse(session.logout_at) : NaN;
+    if (!Number.isFinite(login) || !Number.isFinite(expiry)) continue;
+    const sessionEnd = Number.isFinite(logout) ? logout : Math.min(expiry, now);
+    const overlapStart = Math.max(start, login);
+    const overlapEnd = Math.min(end, sessionEnd);
+    if (overlapEnd > overlapStart) {
+      seconds += Math.floor((overlapEnd - overlapStart) / 1000);
+      firstLogin = firstLogin === null ? overlapStart : Math.min(firstLogin, overlapStart);
+      entries += login >= start && login < end ? 1 : 0;
+    }
+    if (!Number.isFinite(logout) && login <= now && now < expiry && now >= start && now < end) {
+      active = true;
+    } else if (sessionEnd >= start && sessionEnd < end && sessionEnd <= now) {
+      lastLogout = lastLogout === null ? sessionEnd : Math.max(lastLogout, sessionEnd);
+    }
+  }
+  return {
+    seconds,
+    entries,
+    firstLogin: firstLogin === null ? "—" : clockTime(firstLogin),
+    lastLogout: active ? "In progress" : lastLogout === null ? "—" : clockTime(lastLogout),
+    active,
+  };
+}
+
+function leaveRequestsForDate(dateKey) {
+  return (state.attendanceData?.leave_requests || []).filter((request) => request.leave_date === dateKey);
+}
+
+function renderAttendanceCalendar() {
+  const month = state.attendanceMonth;
+  const y = month.getFullYear();
+  const m = month.getMonth();
+  $("#attendanceMonthLabel").textContent = month.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  const today = new Date();
+  $("#attendanceToday").textContent = `Today · ${today.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
+  const target = state.attendanceTargetUser || state.me;
+  $("#attendanceUserLabel").innerHTML = target ? accountCell(target) : "";
+  document.querySelectorAll("[data-attendance-mode]").forEach((button) => {
+    button.setAttribute("aria-selected", String(button.dataset.attendanceMode === state.attendanceMode));
+  });
+  $("#attendanceLeavePanel").hidden = state.attendanceMode !== "leave";
+  $("#leaveRequestForm").hidden = !!state.attendanceTargetUser?.adminView;
+  $("#attendanceLeaveHistory").innerHTML = renderAttendanceLeaveHistory();
+
+  const offset = new Date(y, m, 1).getDay();
+  const dayCount = new Date(y, m + 1, 0).getDate();
+  const todayKey = localDateKey(today);
+  const selectedKey = state.attendanceSelectedDate || todayKey;
+  const cells = Array.from({ length: offset }, () => '<span class="attendance-day-empty" aria-hidden="true"></span>');
+  for (let date = 1; date <= dayCount; date += 1) {
+    const day = new Date(y, m, date);
+    const dateKey = localDateKey(day);
+    const summary = attendanceDaySummary(day);
+    const requests = leaveRequestsForDate(dateKey);
+    const approved = requests.some((request) => request.status === "approved");
+    const pending = requests.some((request) => request.status === "pending");
+    const rejected = requests.some((request) => request.status === "rejected");
+    let status = "future";
+    if (summary.seconds > 0 || approved) status = "present";
+    else if (pending) status = "pending";
+    else if (rejected || dateKey < todayKey) status = "absent";
+    else if (day.getDay() === 6) status = "off";
+    const hours = Math.floor(summary.seconds / 3600);
+    const minutes = Math.floor((summary.seconds % 3600) / 60);
+    const durationLabel = `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")} Hrs`;
+    const label = `${dateKey}: ${status}; first login ${summary.firstLogin}; last logout ${summary.lastLogout}; ${hours} hours ${minutes} minutes; ${summary.entries} entries`;
+    cells.push(`<button type="button" class="attendance-day" data-date="${dateKey}" data-status="${status}" role="gridcell" aria-label="${esc(label)}" aria-pressed="${dateKey === selectedKey}">
+      <span class="attendance-day-number">${date}</span><span class="attendance-status-dot" aria-hidden="true"></span>
+      <span class="attendance-day-time"><b>In</b> ${summary.firstLogin}</span>
+      <span class="attendance-day-time"><b>Out</b> ${summary.lastLogout}</span>
+      <span class="attendance-day-total">${durationLabel}</span>
+      <span class="attendance-day-entries">${summary.entries} ${summary.entries === 1 ? "entry" : "entries"}</span>
+    </button>`);
+  }
+  $("#attendanceCalendar").innerHTML = cells.join("");
+  if ($("#leaveDate").value === "") $("#leaveDate").value = selectedKey;
+}
+
+function renderAttendanceLeaveHistory() {
+  const requests = [...(state.attendanceData?.leave_requests || [])]
+    .sort((a, b) => b.leave_date.localeCompare(a.leave_date) || b.created_at.localeCompare(a.created_at));
+  if (!requests.length) return '<p class="attendance-empty">No leave requests for this month.</p>';
+  return `<h3>${state.attendanceTargetUser?.adminView ? "Leave requests" : "Your leave requests"}</h3>
+    <div class="attendance-leave-history">${requests.map((request) => `
+      <article class="attendance-leave-item" data-status="${esc(request.status)}">
+        <div><strong>${esc(request.leave_date)}</strong><span class="leave-status">${esc(request.status)}</span></div>
+        <p>${esc(request.reason)}</p>
+        ${state.attendanceTargetUser?.adminView && request.status === "pending" ? `<div class="leave-review-actions">
+          <button type="button" data-review-leave="${request.id}" data-review-status="approved">Approve</button>
+          <button type="button" data-review-leave="${request.id}" data-review-status="rejected">Reject</button>
+        </div>` : ""}
+      </article>`).join("")}</div>`;
+}
+
+async function loadAttendanceMonth() {
+  if (!state.attendanceTargetUser && !state.me) return;
+  $("#attendanceError").textContent = "";
+  state.attendanceData = null;
+  $("#attendanceCalendar").innerHTML = '<p class="attendance-empty">Loading attendance…</p>';
+  $("#attendanceLeaveHistory").innerHTML = renderAttendanceLeaveHistory();
+  try {
+    state.attendanceData = await api(`/attendance/monthly?${attendanceMonthWindow()}`);
+    renderAttendanceCalendar();
+  } catch (error) {
+    state.attendanceData = null;
+    $("#attendanceCalendar").innerHTML = "";
+    $("#attendanceLeaveHistory").innerHTML = renderAttendanceLeaveHistory();
+    $("#attendanceError").textContent = error.message;
+  }
+}
+
+async function openAttendance(user = state.me, adminView = false) {
+  state.attendanceTargetUser = adminView ? { ...user, adminView: true } : null;
+  state.attendanceMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+  state.attendanceSelectedDate = localDateKey(new Date());
+  state.attendanceMode = "attendance";
+  $("#attendanceDialog").showModal();
+  renderAttendanceCalendar();
+  await loadAttendanceMonth();
+}
+
+$("#attendanceBtn").onclick = () => openAttendance();
+$("#attendancePrevious").onclick = async () => {
+  state.attendanceMonth = new Date(state.attendanceMonth.getFullYear(), state.attendanceMonth.getMonth() - 1, 1);
+  await loadAttendanceMonth();
+};
+$("#attendanceNext").onclick = async () => {
+  state.attendanceMonth = new Date(state.attendanceMonth.getFullYear(), state.attendanceMonth.getMonth() + 1, 1);
+  await loadAttendanceMonth();
+};
+$("#attendanceRefresh").onclick = loadAttendanceMonth;
+$("#attendanceCloseIcon").onclick = () => $("#attendanceDialog").close();
+$("#attendanceDone").onclick = () => $("#attendanceDialog").close();
+document.querySelectorAll("[data-attendance-mode]").forEach((button) => {
+  button.onclick = () => {
+    state.attendanceMode = button.dataset.attendanceMode;
+    renderAttendanceCalendar();
+  };
+});
+$("#attendanceCalendar").onclick = (event) => {
+  const day = event.target.closest("[data-date]");
+  if (!day) return;
+  state.attendanceSelectedDate = day.dataset.date;
+  $("#leaveDate").value = day.dataset.date;
+  renderAttendanceCalendar();
+};
+
+$("#leaveRequestForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("#leaveRequestError").textContent = "";
+  try {
+    await api("/attendance/leave-requests", {
+      method: "POST",
+      body: { leave_date: $("#leaveDate").value, reason: $("#leaveReason").value.trim() },
+    });
+    $("#leaveReason").value = "";
+    toast("Leave request sent to the admin");
+    await loadAttendanceMonth();
+  } catch (error) {
+    $("#leaveRequestError").textContent = error.message;
+  }
+};
+
+async function loadAdminAttendance() {
+  if (!can("user:manage")) return;
+  $("#adminAttendanceError").textContent = "";
+  $("#adminAttendanceRows").innerHTML = '<tr><td colspan="4">Loading team attendance…</td></tr>';
+  try {
+    const [users, requests] = await Promise.all([
+      api("/admin/attendance/users"),
+      api("/admin/attendance/leave-requests?status=pending"),
+    ]);
+    state.adminAttendanceUsers = users;
+    state.adminLeaveRequests = requests;
+    renderAdminAttendanceUsers();
+    renderAdminLeaveRequests();
+  } catch (error) {
+    state.adminAttendanceUsers = [];
+    state.adminLeaveRequests = [];
+    $("#adminAttendanceRows").innerHTML = "";
+    $("#adminAttendanceError").textContent = error.message;
+    renderAdminLeaveRequests();
+  }
+}
+
+function renderAdminAttendanceUsers() {
+  $("#adminAttendanceRows").innerHTML = state.adminAttendanceUsers.map((user) => `<tr>
+    <td>${accountCell(user)}</td>
+    <td>${esc(user.role)}</td>
+    <td><span class="status-badge" data-status="${esc(user.account_status)}">${esc(user.account_status)}</span></td>
+    <td><button type="button" data-open-attendance="${user.id}">View month</button></td>
+  </tr>`).join("") || '<tr><td colspan="4">No manager, member, or viewer accounts found.</td></tr>';
+}
+
+function renderAdminLeaveRequests() {
+  const requests = state.adminLeaveRequests.filter((request) => request.status === "pending");
+  $("#adminLeaveCount").textContent = String(requests.length);
+  const badge = $("#pendingLeaveBadge");
+  badge.textContent = String(requests.length);
+  badge.hidden = requests.length === 0;
+  $("#adminLeaveRequests").innerHTML = requests.map((request) => `
+    <article class="admin-leave-request">
+      <div class="admin-leave-request-account">${accountCell(request)} <span class="role-label">${esc(request.role || "")}</span></div>
+      <p><strong>${esc(request.leave_date)}</strong> · ${esc(request.reason)}</p>
+      <div class="leave-review-actions">
+        <button type="button" data-review-leave="${request.id}" data-review-status="approved">Approve</button>
+        <button type="button" data-review-leave="${request.id}" data-review-status="rejected">Reject</button>
+      </div>
+    </article>`).join("") || '<p class="attendance-empty">There are no pending leave requests.</p>';
+}
+
+$("#adminAttendanceRows").onclick = async (event) => {
+  const button = event.target.closest("[data-open-attendance]");
+  if (!button) return;
+  const user = state.adminAttendanceUsers.find((item) => Number(item.id) === Number(button.dataset.openAttendance));
+  if (user) await openAttendance(user, true);
+};
+
+async function reviewLeaveRequest(button) {
+  try {
+    await api(`/admin/attendance/leave-requests/${button.dataset.reviewLeave}`, {
+      method: "PATCH",
+      body: { status: button.dataset.reviewStatus },
+    });
+    toast(button.dataset.reviewStatus === "approved" ? "Leave approved" : "Leave rejected");
+    await loadAdminAttendance();
+    if ($("#attendanceDialog").open) await loadAttendanceMonth();
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-review-leave]");
+  if (!button) return;
+  await reviewLeaveRequest(button);
+});
 
 function renderUserStatuses() {
   const records = state.userStatuses.filter((record) =>
@@ -902,7 +1303,7 @@ function renderUserStatuses() {
     }).join("");
     const userRow = `<tr>
       <td data-label="Account"><div class="status-account-cell">
-        <span>${esc(record.username)}</span>
+        ${accountCell(record)}
         <button type="button" class="session-toggle" data-session-toggle="${record.id}" aria-expanded="${expanded}">
           ${expanded ? "Hide sessions" : `View sessions (${record.session_count})`}
         </button>

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=5">
 </head>
 <body>
 <canvas id="bg3d" aria-hidden="true"></canvas>
@@ -160,12 +160,14 @@
           </div>
           <div class="profile-detail"><span>Login time</span><time id="loginTime"></time></div>
           <div class="profile-detail"><span>Time online</span><time id="sessionDuration">00:00:00</time></div>
+          <div class="profile-detail"><span>Today's total work (24h)</span><time id="todayWorkDuration">Loading…</time></div>
           <button type="button" id="logout" class="profile-logout">Sign out</button>
         </section>
         <button type="button" id="logoutIcon" class="logout-icon" aria-label="Sign out" title="Sign out">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-7h6a2 2 0 012 2v10a2 2 0 01-2 2h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
       </div>
+      <button type="button" id="attendanceBtn" class="attendance-header-button" hidden>Attendance</button>
       <div class="mobile-jump">
         <button type="button" id="mobileJumpBtn" aria-label="Open section menu" aria-expanded="false">☰</button>
         <nav id="mobileJumpMenu" class="mobile-jump-menu" aria-label="Jump to task status" hidden>
@@ -333,21 +335,91 @@
       <button type="button" class="dialog-close" data-close-dialog aria-label="Close Record &amp; time">×</button>
     </div>
   </header>
-  <p class="records-note">Sign-in and sign-out history for managers, members, and viewers. Records are automatically deleted after 30 days.</p>
-  <p id="recordsError" class="error" role="alert"></p>
-  <div class="records-filters">
-    <label>Filter by account<input id="recordsUserFilter" type="search" placeholder="Search account"></label>
-    <label>Login date<input id="recordsDateFilter" type="date"></label>
+  <div class="records-view-tabs" role="tablist" aria-label="Record and time views">
+    <button type="button" data-records-view="records" aria-selected="true">Records</button>
+    <button type="button" data-records-view="attendance" aria-selected="false">Attendance <span id="pendingLeaveBadge" hidden>0</span></button>
   </div>
-  <div class="records-table-wrap">
-    <table>
-      <thead><tr><th>Account</th><th>Role</th><th>Entry #</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
-      <tbody id="recordsRows"></tbody>
-    </table>
-  </div>
+  <section id="recordsPanel" class="records-view-panel records-records-panel">
+    <p class="records-note">Sign-in and sign-out history for managers, members, and viewers. Records are automatically deleted after 30 days.</p>
+    <p id="recordsError" class="error" role="alert"></p>
+    <div class="records-filters">
+      <label>Filter by account<input id="recordsUserFilter" type="search" placeholder="Search account"></label>
+      <label>Login date<input id="recordsDateFilter" type="date"></label>
+    </div>
+    <div class="records-table-wrap">
+      <table>
+        <thead><tr><th>Account</th><th>Role</th><th>Entry #</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
+        <tbody id="recordsRows"></tbody>
+      </table>
+    </div>
+  </section>
+  <section id="adminAttendancePanel" class="records-view-panel admin-attendance-panel" hidden>
+    <p class="records-note">Monthly hours and leave approvals for managers, members, and viewers.</p>
+    <p id="adminAttendanceError" class="error" role="alert"></p>
+    <section class="admin-leave-inbox" aria-labelledby="adminLeaveInboxTitle">
+      <h3 id="adminLeaveInboxTitle">Pending leave requests <span id="adminLeaveCount">0</span></h3>
+      <div id="adminLeaveRequests" class="admin-leave-list"></div>
+    </section>
+    <section class="admin-attendance-roster" aria-labelledby="adminAttendanceUsersTitle">
+      <h3 id="adminAttendanceUsersTitle">Team attendance</h3>
+      <div class="records-table-wrap">
+        <table>
+          <thead><tr><th>Account</th><th>Role</th><th>Account status</th><th>Attendance</th></tr></thead>
+          <tbody id="adminAttendanceRows"></tbody>
+        </table>
+      </div>
+    </section>
+  </section>
   <div class="actions dialog-footer">
     <button type="button" id="recordsClose">Done</button>
   </div>
+</dialog>
+
+<dialog id="attendanceDialog" class="attendance-dialog" aria-labelledby="attendanceTitle">
+  <header class="dialog-header attendance-dialog-header">
+    <div class="attendance-heading">
+      <h2 id="attendanceTitle">Attendance</h2>
+      <span id="attendanceUserLabel"></span>
+    </div>
+    <div class="dialog-header-actions">
+      <span id="attendanceToday" class="attendance-today"></span>
+      <button type="button" id="attendanceRefresh">Refresh</button>
+      <button type="button" id="attendanceCloseIcon" class="dialog-close" aria-label="Close Attendance">×</button>
+    </div>
+  </header>
+  <div class="attendance-month-controls">
+    <button type="button" id="attendancePrevious" aria-label="Previous month">‹</button>
+    <strong id="attendanceMonthLabel"></strong>
+    <button type="button" id="attendanceNext" aria-label="Next month">›</button>
+  </div>
+  <div class="attendance-mode-tabs" role="tablist" aria-label="Attendance and leave">
+    <button type="button" data-attendance-mode="attendance" aria-selected="true">Attendance</button>
+    <button type="button" data-attendance-mode="leave" aria-selected="false">Leave</button>
+  </div>
+  <div class="attendance-legend" aria-label="Attendance status legend">
+    <span data-status="present">Present / approved leave</span>
+    <span data-status="absent">Absent / rejected</span>
+    <span data-status="pending">Pending leave</span>
+    <span data-status="off">Weekly off / holiday</span>
+  </div>
+  <p id="attendanceError" class="error" role="alert"></p>
+  <div class="attendance-weekdays" aria-hidden="true">
+    <span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span>
+  </div>
+  <div id="attendanceCalendar" class="attendance-calendar" role="grid" aria-label="Monthly attendance"></div>
+  <section id="attendanceLeavePanel" class="attendance-leave-panel" hidden>
+    <form id="leaveRequestForm">
+      <h3>Request leave</h3>
+      <div class="leave-request-fields">
+        <label>Leave date<input id="leaveDate" name="leave_date" type="date" required></label>
+        <label>Reason for leave<textarea id="leaveReason" name="reason" rows="2" maxlength="500" required></textarea></label>
+      </div>
+      <p id="leaveRequestError" class="error" role="alert"></p>
+      <button type="submit" class="primary">Send request to admin</button>
+    </form>
+    <section id="attendanceLeaveHistory" aria-label="Leave request history"></section>
+  </section>
+  <div class="actions dialog-footer"><button type="button" id="attendanceDone">Done</button></div>
 </dialog>
 
 <dialog id="statusDialog" class="records-dialog status-dialog">
@@ -419,6 +491,6 @@
 <div id="toasts" aria-live="polite"></div>
 <script src="bg3d.js?v=5"></script>
 <script>window.TODOZY_BACKEND_URL = "https://todozy.onrender.com";</script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
