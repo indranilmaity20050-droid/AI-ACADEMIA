@@ -749,29 +749,30 @@ function renderUserStatuses() {
       ? `${record.status} · ${restrictionLabel}`
       : record.status;
     const activeAction = record.account_action;
+    const actionColumnLabels = { inactive: "Inactive", delete: "Delete", block: "Block" };
     const actions = [
       ["inactive", activeAction === "inactive" ? "Reactivate" : "Inactive"],
       ["delete", activeAction === "delete" ? "Restore / Reappoint" : "Delete"],
       ["block", activeAction === "block" ? "Unblock" : "Block"],
     ].map(([action, label]) => {
-      if (activeAction && activeAction !== action) return "<td>—</td>";
+      if (activeAction && activeAction !== action) return `<td data-label="${actionColumnLabels[action]}">—</td>`;
       if (activeAction === action) {
-        return `<td><button type="button" data-lift-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
+        return `<td data-label="${actionColumnLabels[action]}"><button type="button" data-lift-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
       }
-      return `<td><button type="button" class="moderation-action" data-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
+      return `<td data-label="${actionColumnLabels[action]}"><button type="button" class="moderation-action" data-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
     }).join("");
     const userRow = `<tr>
-      <td><div class="status-account-cell">
+      <td data-label="Account"><div class="status-account-cell">
         <span>${esc(record.username)}</span>
         <button type="button" class="session-toggle" data-session-toggle="${record.id}" aria-expanded="${expanded}">
           ${expanded ? "Hide sessions" : `View sessions (${record.session_count})`}
         </button>
       </div></td>
-      <td>${esc(record.role)}</td>
-      <td><span class="status-badge" data-status="${esc(status)}">${esc(badgeLabel)}</span></td>
-      <td>${record.login_at ? esc(formatRecordTime(record.login_at)) : "—"}</td>
-      <td>${esc(logoutAt)}</td>
-      <td>${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
+      <td data-label="Role">${esc(record.role)}</td>
+      <td data-label="Status"><span class="status-badge" data-status="${esc(status)}">${esc(badgeLabel)}</span></td>
+      <td data-label="Logged in">${record.login_at ? esc(formatRecordTime(record.login_at)) : "—"}</td>
+      <td data-label="Logged out">${esc(logoutAt)}</td>
+      <td data-label="Duration">${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
       ${actions}
     </tr>`;
     return userRow + (expanded

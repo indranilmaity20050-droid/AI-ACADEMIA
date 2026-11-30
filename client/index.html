@@ -97,13 +97,15 @@
 
 <div id="app" hidden>
   <header class="top">
-    <div class="top-brand">
-      <div class="brand-badge sm" aria-hidden="true">
-        <svg><use href="#todozy-logo-icon"></use></svg>
+    <div class="top-brand-group">
+      <div class="top-brand">
+        <div class="brand-badge sm" aria-hidden="true">
+          <svg><use href="#todozy-logo-icon"></use></svg>
+        </div>
+        <h1>ToDozy</h1>
       </div>
-      <h1>ToDozy</h1>
+      <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting</span></div>
     </div>
-    <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting</span></div>
     <div class="mobile-jump">
       <button type="button" id="mobileJumpBtn" aria-label="Open section menu" aria-expanded="false">☰</button>
       <nav id="mobileJumpMenu" class="mobile-jump-menu" aria-label="Jump to task status" hidden>
@@ -126,10 +128,10 @@
           <div class="profile-detail"><span>Time online</span><time id="sessionDuration">00:00:00</time></div>
           <button type="button" id="logout" class="profile-logout">Sign out</button>
         </section>
+        <button type="button" id="logoutIcon" class="logout-icon" aria-label="Sign out" title="Sign out">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-7h6a2 2 0 012 2v10a2 2 0 01-2 2h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
-      <button type="button" id="logoutIcon" class="logout-icon" aria-label="Sign out" title="Sign out">
-        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-7h6a2 2 0 012 2v10a2 2 0 01-2 2h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      </button>
     </div>
   </header>
   <main id="dashboard">
