@@ -290,11 +290,15 @@ async function loadTodayWork() {
   if (state.todayWorkLoading || (
     state.todayWorkDate === dateKey && Date.now() - state.todayWorkFetchedAt < 60000
   )) return;
+  if (state.todayWorkDate !== dateKey) {
+    state.todayWork = null;
+    state.todayWorkError = "";
+  }
   const start = new Date(current.getFullYear(), current.getMonth(), current.getDate());
   const end = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1);
-  state.todayWorkDate = dateKey;
   state.todayWorkLoading = true;
   state.todayWorkError = "";
+  updateTodayWork();
   try {
     state.todayWork = await api(`/me/work-summary?start_at=${encodeURIComponent(start.toISOString())}&end_at=${encodeURIComponent(end.toISOString())}`);
     state.todayWorkDate = dateKey;
@@ -317,15 +321,21 @@ function updateTodayWork() {
     return;
   }
   const asOf = Date.parse(state.todayWork.as_of);
-  const endOfDay = new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() + 1).getTime();
-  let seconds = Number(state.todayWork.seconds) || 0;
-  if (Number.isFinite(asOf)) {
-    const now = Date.now();
-    for (const expiration of state.todayWork.active_expires_at || []) {
-      const expiresAt = Date.parse(expiration);
-      if (Number.isFinite(expiresAt)) {
-        seconds += Math.max(0, Math.floor((Math.min(now, endOfDay, expiresAt) - asOf) / 1000));
-      }
+  const now = Date.now();
+  const today = new Date(now);
+  const dayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime();
+  const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1).getTime();
+  let seconds = Math.min(86400, Math.max(0, Math.floor(Number(state.todayWork.seconds) || 0)));
+  let latestExpiration = asOf;
+  for (const expiration of state.todayWork.active_expires_at || []) {
+    const expiresAt = Date.parse(expiration);
+    if (Number.isFinite(expiresAt)) latestExpiration = Math.max(latestExpiration, expiresAt);
+  }
+  if (Number.isFinite(asOf) && latestExpiration > asOf) {
+    const liveStart = Math.max(asOf, dayStart);
+    const liveEnd = Math.min(now, endOfDay, latestExpiration);
+    if (liveEnd > liveStart) {
+      seconds = Math.min(86400, seconds + Math.floor((liveEnd - liveStart) / 1000));
     }
   }
   output.textContent = formatDuration(seconds);

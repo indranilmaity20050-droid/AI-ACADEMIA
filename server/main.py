@@ -850,25 +850,40 @@ def summarize_work_sessions(
     end: datetime,
     current_time: datetime,
 ) -> dict:
-    total_seconds = 0
-    active_expires_at = []
+    window_end = min(end, current_time)
+    intervals = []
+    active_expires_at = set()
     for session in sessions:
         login_at = session_timestamp(session["login_at"])
         expires_at = session_timestamp(session["expires_at"])
         logout_at = session_timestamp(session["logout_at"]) if session["logout_at"] else None
-        session_end = min(logout_at or expires_at, current_time, end)
+        session_end = min(logout_at or expires_at, current_time, window_end)
         overlap_start = max(login_at, start)
         if session_end > overlap_start:
-            total_seconds += int((session_end - overlap_start).total_seconds())
+            intervals.append((overlap_start, session_end))
         if (
             logout_at is None
             and login_at <= current_time < expires_at
             and start <= current_time < end
         ):
-            active_expires_at.append(expires_at.isoformat(timespec="seconds"))
+            active_expires_at.add(expires_at.isoformat(timespec="seconds"))
+
+    intervals.sort()
+    total_duration = timedelta()
+    interval_start = interval_end = None
+    for next_start, next_end in intervals:
+        if interval_end is None or next_start > interval_end:
+            if interval_start is not None:
+                total_duration += interval_end - interval_start
+            interval_start, interval_end = next_start, next_end
+        else:
+            interval_end = max(interval_end, next_end)
+    if interval_start is not None:
+        total_duration += interval_end - interval_start
+
     return {
-        "seconds": total_seconds,
-        "active_expires_at": active_expires_at,
+        "seconds": min(86400, int(total_duration.total_seconds())),
+        "active_expires_at": sorted(active_expires_at),
         "as_of": current_time.isoformat(timespec="seconds"),
     }
 
