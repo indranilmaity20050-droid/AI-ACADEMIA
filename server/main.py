@@ -1015,12 +1015,15 @@ async def delete_task(task_id: int, user: dict = Depends(current_user)):
 async def websocket_endpoint(ws: WebSocket, token: str = ""):
     user = user_from_token(token)
     if not user or not can(user["role"], "task:read"):
+        await ws.accept()
         await ws.close(code=4401)
         return
     if error := account_access_error(user):
+        await ws.accept()
         await ws.close(code=4403, reason=error)
         return
     if not token_session_active(token, user["id"]):
+        await ws.accept()
         await ws.close(code=4403, reason="This session has ended. Please sign in again.")
         return
     await hub.connect(ws, user)

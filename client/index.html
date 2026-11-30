@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
 </head>
 <body>
 <canvas id="bg3d" aria-hidden="true"></canvas>
@@ -117,17 +117,22 @@
       <div class="profile-menu">
         <button type="button" id="profileBtn" class="av profile-trigger" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
         <section id="profilePopover" class="profile-popover" role="dialog" aria-labelledby="profileEmail" hidden>
-          <strong id="profileEmail"></strong>
+          <div class="profile-popover-header">
+            <strong id="profileEmail"></strong>
+            <span id="profileRoleBadge" class="profile-role-badge"></span>
+            <button type="button" id="profileClose" class="profile-close" aria-label="Close profile">×</button>
+          </div>
           <div class="profile-avatar-customizer">
             <div class="profile-avatar-current">
               <div id="profileAvatarPreview" class="profile-avatar-preview" aria-hidden="true"></div>
               <div><strong>Profile picture</strong><span>Choose a photo, emoji, or sample avatar.</span></div>
             </div>
             <div class="profile-avatar-actions">
-              <button type="button" id="avatarUploadButton">Upload from device</button>
-              <button type="button" id="avatarCameraButton">Take a picture</button>
-              <input id="avatarUploadInput" class="avatar-file-input" type="file" accept="image/*" aria-label="Upload a profile picture from your device">
-              <input id="avatarCameraInput" class="avatar-file-input" type="file" accept="image/*" capture="user" aria-label="Take a profile picture with your camera">
+              <button type="button" id="avatarUploadButton" class="avatar-file-button">Upload from Gallery / Photos</button>
+              <input id="avatarUploadInput" class="avatar-file-input" type="file" accept="image/*" aria-hidden="true" tabindex="-1">
+              <button type="button" id="avatarCameraButton" class="avatar-file-button">Take Photo</button>
+              <input id="avatarCameraInput" class="avatar-file-input" type="file" accept="image/*" capture="user" aria-hidden="true" tabindex="-1">
+              <button type="button" id="avatarRemovePhoto" class="avatar-remove-photo" hidden>Remove photo</button>
             </div>
             <p class="avatar-picker-heading">Choose an emoji</p>
             <div id="avatarEmojiOptions" class="avatar-choice-grid" aria-label="Emoji avatars">
@@ -153,7 +158,6 @@
             </div>
             <button type="button" id="avatarInitialsButton" class="avatar-initials-button">Use initials</button>
           </div>
-          <div class="profile-detail"><span>Role</span><strong id="profileRole"></strong></div>
           <div class="profile-detail"><span>Login time</span><time id="loginTime"></time></div>
           <div class="profile-detail"><span>Time online</span><time id="sessionDuration">00:00:00</time></div>
           <button type="button" id="logout" class="profile-logout">Sign out</button>
@@ -281,7 +285,7 @@
     <dt>admin</dt><dd>Everything, including changing roles.</dd>
     <dt>manager</dt><dd>Create, assign, edit and delete any task.</dd>
     <dt>member</dt><dd>Create tasks. Edit tasks they created or are assigned. Delete their own.</dd>
-    <dt>viewer</dt><dd>Read-only.</dd>
+    <dt>viewer</dt><dd>View tasks and create new tasks; cannot edit or delete tasks.</dd>
   </dl>
   <div class="actions"><button id="teamClose">Done</button></div>
 </dialog>
@@ -415,6 +419,6 @@
 <div id="toasts" aria-live="polite"></div>
 <script src="bg3d.js?v=5"></script>
 <script>window.TODOZY_BACKEND_URL = "https://todozy.onrender.com";</script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

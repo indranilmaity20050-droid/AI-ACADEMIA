@@ -13,7 +13,7 @@ PERMISSIONS = {
         "task:read", "task:create",
         "task:update_own", "task:delete_own",
     },
-    "viewer": {"task:read"},
+    "viewer": {"task:read", "task:create"},
 }
 ROLES = list(PERMISSIONS)
 
