@@ -11,6 +11,7 @@
   if (!ctx) return;
 
   const reducedMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const compactBackground = window.matchMedia("(max-width: 640px)");
   const pointer = { x: 0, y: 0, tx: 0, ty: 0, active: false, sx: -9999, sy: -9999 };
 
   function updatePointer(clientX, clientY) {
@@ -64,13 +65,15 @@
 
   let w = 1, h = 1;
   let animationFrameId = 0;
-  const compactBackground = window.matchMedia("(max-width: 640px)");
   function resize() {
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    w = Math.max(1, window.innerWidth);
-    h = Math.max(1, window.innerHeight);
-    canvas.width = Math.floor(w * dpr);
-    canvas.height = Math.floor(h * dpr);
+    const bounds = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, compactBackground.matches ? 1.5 : 2);
+    w = Math.max(1, bounds.width || window.innerWidth);
+    h = Math.max(1, bounds.height || window.innerHeight);
+    const pixelWidth = Math.floor(w * dpr);
+    const pixelHeight = Math.floor(h * dpr);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
 
@@ -80,8 +83,7 @@
 
   function frame(now) {
     animationFrameId = 0;
-    if (compactBackground.matches) return;
-
+    const compact = compactBackground.matches;
     const t = reducedMotion ? 1.5 : (now - start) * 0.001;
 
     pointer.x += (pointer.tx - pointer.x) * 0.085;
@@ -103,11 +105,14 @@
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const pivotZ = 11.5;
-    const focal = Math.min(w, h) * 0.88;
+    const focal = Math.min(w, h) * (compact ? 0.72 : 0.88);
+    const particleCount = compact ? 88 : COUNT;
+    const projectionScale = compact ? 0.68 : 1;
+    const linkDistance = compact ? 4.1 : LINK_DIST_3D;
 
     // Advance & project 3D particles
     const projected = [];
-    for (let i = 0; i < COUNT; i++) {
+    for (let i = 0; i < particleCount; i++) {
       const p = particles[i];
       if (!reducedMotion) {
         p.x += p.vx;
@@ -120,8 +125,8 @@
       }
 
       // Rotate around scene center (0, 0, pivotZ)
-      const rx0 = p.x;
-      const ry0 = p.y;
+      const rx0 = p.x * projectionScale;
+      const ry0 = p.y * projectionScale;
       const rz0 = p.z - pivotZ;
 
       const x1 = rx0 * cy - rz0 * sy;
@@ -131,8 +136,8 @@
 
       if (z2 <= 1.2) continue;
       const scale = focal / z2;
-      const sx = w * 0.5 + (x1 - pointer.x * 0.65) * scale;
-      const sy2 = h * 0.5 - (y2 + pointer.y * 0.45) * scale;
+      const sx = w * 0.5 + (x1 - pointer.x * (compact ? 0.3 : 0.65)) * scale;
+      const sy2 = h * 0.5 - (y2 + pointer.y * (compact ? 0.2 : 0.45)) * scale;
 
       projected.push({
         idx: i,
@@ -150,7 +155,7 @@
     }
 
     // 1. Draw 3D proximity connection lines
-    ctx.lineWidth = 1.05;
+    ctx.lineWidth = compact ? 0.7 : 1.05;
     for (let i = 0; i < projected.length; i++) {
       const a = projected[i];
       for (let j = i + 1; j < projected.length; j++) {
@@ -159,12 +164,12 @@
         const dy = a.wy - b.wy;
         const dz = a.wz - b.wz;
         const d2 = dx * dx + dy * dy + dz * dz;
-        if (d2 > LINK_DIST_3D * LINK_DIST_3D) continue;
+        if (d2 > linkDistance * linkDistance) continue;
 
         const dist = Math.sqrt(d2);
-        const strength = 1 - dist / LINK_DIST_3D;
+        const strength = 1 - dist / linkDistance;
         const depthFade = Math.min(1, 14 / ((a.z + b.z) * 0.5));
-        const alpha = strength * strength * depthFade * 0.55;
+        const alpha = strength * strength * depthFade * (compact ? 0.42 : 0.55);
         if (alpha < 0.02) continue;
 
         const r = Math.round((a.col[0] + b.col[0]) * 0.5);
@@ -179,7 +184,7 @@
     }
 
     // 2. Connect cursor to nearby particles for crisp interactive feedback
-    if (pointer.active) {
+    if (pointer.active && !compact) {
       ctx.lineWidth = 1.25;
       for (const a of projected) {
         const dx = a.sx - pointer.sx;
@@ -198,8 +203,9 @@
     // 3. Draw glowing 3D particle nodes (back-to-front)
     projected.sort((a, b) => b.z - a.z);
     for (const p of projected) {
-      const depthAlpha = Math.max(0.22, Math.min(0.95, (1 - (p.z - 4) / 17))) * p.twinkle;
-      const glowR = Math.max(3.5, p.r * 3.4);
+      const depthAlpha = Math.max(0.22, Math.min(0.95, (1 - (p.z - 4) / 17)))
+        * p.twinkle * (compact ? 0.8 : 1);
+      const glowR = Math.max(compact ? 3 : 3.5, p.r * (compact ? 3 : 3.4));
 
       const glow = ctx.createRadialGradient(p.sx, p.sy, 0, p.sx, p.sy, glowR);
       glow.addColorStop(0, `rgba(${p.col[0]},${p.col[1]},${p.col[2]},${(depthAlpha * 0.95).toFixed(3)})`);
@@ -220,13 +226,6 @@
   }
 
   function updateBackgroundMode() {
-    if (compactBackground.matches) {
-      canvas.style.display = "none";
-      if (animationFrameId) cancelAnimationFrame(animationFrameId);
-      animationFrameId = 0;
-      return;
-    }
-
     canvas.style.display = "block";
     if (!animationFrameId) animationFrameId = requestAnimationFrame(frame);
   }
@@ -235,6 +234,7 @@
     resize();
     updateBackgroundMode();
   });
+  window.visualViewport?.addEventListener("resize", resize, { passive: true });
   if (compactBackground.addEventListener) {
     compactBackground.addEventListener("change", updateBackgroundMode);
   } else {

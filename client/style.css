@@ -370,7 +370,6 @@ body.app-active{
   .footer-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 @media (max-width:640px){
-  #bg3d{display:none}
   body.app-active{background-color:#03090d;background-image:radial-gradient(120% 100% at 50% 45%,#0b232a 0%,#061319 55%,#03090d 100%)}
   .top{display:grid;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand jump" "actions actions";gap:.35rem .55rem;padding:.35rem .65rem}
   .top-brand-group{grid-area:brand;gap:.45rem}
