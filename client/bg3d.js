@@ -63,6 +63,8 @@
   });
 
   let w = 1, h = 1;
+  let animationFrameId = 0;
+  const compactBackground = window.matchMedia("(max-width: 640px)");
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     w = Math.max(1, window.innerWidth);
@@ -71,14 +73,15 @@
     canvas.height = Math.floor(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   }
-  window.addEventListener("resize", resize);
-  resize();
 
   const LINK_DIST_3D = 4.35;
   const CURSOR_LINK_PX = 210;
   const start = performance.now();
 
   function frame(now) {
+    animationFrameId = 0;
+    if (compactBackground.matches) return;
+
     const t = reducedMotion ? 1.5 : (now - start) * 0.001;
 
     pointer.x += (pointer.tx - pointer.x) * 0.085;
@@ -213,8 +216,30 @@
       ctx.fill();
     }
 
-    if (!reducedMotion) requestAnimationFrame(frame);
+    if (!reducedMotion) animationFrameId = requestAnimationFrame(frame);
   }
 
-  requestAnimationFrame(frame);
+  function updateBackgroundMode() {
+    if (compactBackground.matches) {
+      canvas.style.display = "none";
+      if (animationFrameId) cancelAnimationFrame(animationFrameId);
+      animationFrameId = 0;
+      return;
+    }
+
+    canvas.style.display = "block";
+    if (!animationFrameId) animationFrameId = requestAnimationFrame(frame);
+  }
+
+  window.addEventListener("resize", () => {
+    resize();
+    updateBackgroundMode();
+  });
+  if (compactBackground.addEventListener) {
+    compactBackground.addEventListener("change", updateBackgroundMode);
+  } else {
+    compactBackground.addListener(updateBackgroundMode);
+  }
+  resize();
+  updateBackgroundMode();
 })();

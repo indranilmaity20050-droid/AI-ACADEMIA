@@ -603,10 +603,10 @@ $("#taskForm").onsubmit = async (e) => {
 function renderTeam() {
   if (!$("#teamDialog").open) return;
   $("#teamRows").innerHTML = state.users.map((u) => `<tr>
-    <td title="${esc(u.username)}">${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
-    <td><select data-uid="${u.id}" ${u.id === state.me.id ? "disabled" : ""}>
+    <td data-label="Person" title="${esc(u.username)}">${esc(u.username)}${u.id === state.me.id ? " (you)" : ""}</td>
+    <td data-label="Role"><select data-uid="${u.id}" ${u.id === state.me.id ? "disabled" : ""}>
       ${ROLES.map((r) => `<option ${r === u.role ? "selected" : ""}>${r}</option>`).join("")}</select></td>
-    <td>${u.id === state.me.id ? "—" : `<button type="button" data-reset-uid="${u.id}">Reset code</button>`}</td></tr>`).join("");
+    <td data-label="Access">${u.id === state.me.id ? "—" : `<button type="button" data-reset-uid="${u.id}">Reset code</button>`}</td></tr>`).join("");
 }
 $("#teamBtn").onclick = async () => { await loadUsers(); $("#teamDialog").showModal(); renderTeam(); };
 $("#teamClose").onclick = () => $("#teamDialog").close();
