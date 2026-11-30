@@ -28,9 +28,10 @@ For additional frontend origins, set `CORS_ORIGINS` in `server/.env` to a comma-
 
 The first account you register becomes **admin**. Everyone after is a **member**.
 Sign in with a Gmail-format address such as `alex@gmail.com` (it only has to look like one; no real Gmail account is needed). The password is simple: any 4 or more characters, no uppercase or symbol rules.
+The client saves the session token and user profile in `localStorage`, validates saved tokens with `/api/me` on reload, and restores the dashboard without showing the sign-in form. JWTs expire after 30 days; explicit logout or an admin restriction invalidates the associated login session sooner.
 Admins change roles from "Team & roles", and the change applies instantly, even to open sessions.
-Admins can use "Record & time" to review member, manager, and viewer sign-in times, sign-out times, and session durations. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
-Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review their latest login, logout, and session duration.
+Admins can use "Record & time" to inspect each member, manager, and viewer login session separately, with per-account entry numbers, login/logout times, durations, and account/date filters. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
+Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review the latest session. Expand a user to view every retained login/logout entry and daily login counts.
 From "Status", admins can immediately sign out non-admin accounts, optionally apply an inactive cooldown, temporarily or indefinitely block access, or soft-delete an account. Timed restrictions expire automatically; admins can lift inactive/block/delete restrictions early. Deleted accounts and their login/task history remain stored, and restoring an account preserves its existing role.
 
 ## Roles
@@ -50,7 +51,7 @@ Permissions live in `server/rbac.py`. The server enforces them on every request.
 
 1. The client opens `ws://host/ws?token=<JWT>`. The server validates the token and its active login-session record before accepting.
 2. REST calls (`POST/PATCH/DELETE /api/tasks`) write to Neon PostgreSQL, then the in-memory `Hub` broadcasts `task_created`, `task_updated` or `task_deleted` to connected clients.
-3. Presence, `role_changed`, and account revocation events use the same socket. Inactive, blocked, and deleted actions close active sessions and invalidate their tokens; blocked/deleted accounts and timed inactive cooldowns are rejected at login and on API access.
+3. Presence, role changes, account revocation, and login/logout updates use the same socket. Admin session views refresh when a login or logout is recorded. Inactive, blocked, and deleted actions close active sessions and invalidate their tokens; blocked/deleted accounts and timed inactive cooldowns are rejected at login and on API access.
 4. On disconnect the client reconnects with backoff and re-fetches tasks to catch up.
 
 ## Layout
@@ -66,5 +67,5 @@ The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_UR
 ## Before production
 
 - Set a strong `JWT_SECRET` and serve over HTTPS (the client switches to `wss://` automatically).
-- The JWT is passed in the WebSocket query string, so keep access logs private or move to a short-lived ticket.
+- The JWT is passed in the WebSocket query string, so keep access logs private or use short-lived WebSocket tickets. Persistent browser sessions use `localStorage`; serve the client only over HTTPS.
 - The in-memory `Hub` is per process; multi-instance deployments need Redis pub/sub for WebSocket fan-out.

@@ -13,7 +13,9 @@ const LOGIN_AT_KEY = "loginAt";
 
 const state = {
   token: localStorage.getItem("token"), me: null, tasks: new Map(),
-  users: [], userStatuses: [], statusFilter: "all",
+  users: [], userStatuses: [], statusFilter: "all", loginRecords: [],
+  expandedStatusUsers: new Set(), statusSessions: new Map(),
+  statusSessionLoading: new Set(), statusSessionErrors: new Map(),
   flash: new Set(), ws: null, retry: 0, query: "", hasRenderedBoard: false,
 };
 
@@ -43,9 +45,11 @@ async function api(path, { method = "GET", body } = {}) {
   }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && state.token) signOut();
     const error = new Error(typeof data.detail === "string" ? data.detail : "Check your input and try again");
     error.status = res.status;
+    if (res.status === 401 && state.token) {
+      await signOut({ serverLogout: false });
+    }
     if (res.status === 423 && state.token) {
       await signOut({ serverLogout: false, message: error.message });
     }
@@ -139,10 +143,26 @@ $("#authForm").onsubmit = async (e) => {
     const r = await api(`/auth/${mode}`, { method: "POST", body: { username: f.get("username"), password: f.get("password") } });
     state.token = r.token; state.me = r.user;
     localStorage.setItem("token", r.token);
+    localStorage.setItem("user", JSON.stringify(r.user));
     localStorage.setItem(LOGIN_AT_KEY, String(Date.parse(r.login_at)));
+    $("#auth").hidden = true;
+    $("#authLoading").hidden = false;
+    $("#authLoadingMessage").textContent = "Loading your dashboard…";
+    $("#authRetry").hidden = true;
     e.target.reset();
     await start();
-  } catch (err) { $("#authError").textContent = err.message; }
+  } catch (err) {
+    if (state.token) {
+      $("#auth").hidden = true;
+      $("#authLoading").hidden = false;
+      $("#authLoadingMessage").textContent = `Couldn't load your dashboard: ${err.message}`;
+      $("#authRetry").hidden = false;
+    } else {
+      $("#authLoading").hidden = true;
+      $("#auth").hidden = false;
+      $("#authError").textContent = err.message;
+    }
+  }
 };
 
 async function signOut(options = {}) {
@@ -161,11 +181,13 @@ async function signOut(options = {}) {
   }
   state.token = null; state.me = null; state.tasks.clear();
   localStorage.removeItem("token");
+  localStorage.removeItem("user");
   localStorage.removeItem(LOGIN_AT_KEY);
   closeProfile();
   state.ws?.close();
   document.body.classList.remove("app-active");
   $("#app").hidden = true; $("#auth").hidden = false;
+  $("#authLoading").hidden = true;
   if (options.message) toast(options.message, true);
 }
 $("#logout").onclick = signOut;
@@ -219,10 +241,12 @@ async function loadTasks() { state.tasks = new Map((await api("/tasks")).map((t)
 async function loadUsers() { state.users = can("task:assign") ? await api("/users") : []; }
 
 async function start() {
-  document.body.classList.add("app-active");
-  $("#auth").hidden = true; $("#app").hidden = false;
   await Promise.all([loadTasks(), loadUsers()]);
   state.hasRenderedBoard = false;
+  document.body.classList.add("app-active");
+  $("#auth").hidden = true;
+  $("#authLoading").hidden = true;
+  $("#app").hidden = false;
   render(); connect();
 }
 
@@ -279,10 +303,11 @@ async function handle(msg) {
     case "users_changed":
       await loadUsers().catch(() => {});
       renderTeam();
-      if ($("#statusDialog").open) await loadUserStatuses();
+      if ($("#statusDialog").open) await refreshUserStatus();
       break;
     case "role_changed":
       state.me = await api("/me");
+      localStorage.setItem("user", JSON.stringify(state.me));
       await loadUsers().catch(() => {});
       render(); toast(`Your role is now ${msg.role}`);
       break;
@@ -514,35 +539,44 @@ function formatRecordTime(value) {
   return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
 }
 
-function formatRecordDuration(start, end) {
-  const startMs = Date.parse(start);
-  const endMs = end ? Date.parse(end) : Date.now();
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return "—";
-  const totalSeconds = Math.max(0, Math.floor((endMs - startMs) / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds].map((part) => String(part).padStart(2, "0")).join(":");
+function recordLocalDate(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function renderLoginRecords() {
+  const accountFilter = $("#recordsUserFilter").value.trim().toLowerCase();
+  const dateFilter = $("#recordsDateFilter").value;
+  const records = state.loginRecords.filter((record) =>
+    (!accountFilter || record.username.toLowerCase().includes(accountFilter))
+    && (!dateFilter || recordLocalDate(record.login_at) === dateFilter));
+  $("#recordsRows").innerHTML = records.map((record) => `<tr>
+    <td>${esc(record.username)}</td>
+    <td>${esc(record.role)}</td>
+    <td>${record.entry_number}</td>
+    <td>${esc(formatRecordTime(record.login_at))}</td>
+    <td>${record.logout_at
+      ? esc(formatRecordTime(record.logout_at))
+      : record.ended_at ? `${esc(formatRecordTime(record.ended_at))} (expired)` : "Still signed in"}</td>
+    <td>${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
+  </tr>`).join("") || `<tr><td colspan="6">No matching session entries found.</td></tr>`;
 }
 
 async function loadLoginRecords() {
   $("#recordsError").textContent = "";
-  $("#recordsRows").innerHTML = `<tr><td colspan="5">Loading records…</td></tr>`;
+  $("#recordsRows").innerHTML = `<tr><td colspan="6">Loading records…</td></tr>`;
   if (!can("user:manage")) {
+    state.loginRecords = [];
     $("#recordsRows").innerHTML = "";
     $("#recordsError").textContent = "You don't have permission to view login records. Ask an administrator for access.";
     return;
   }
   try {
-    const records = await api("/admin/login-records");
-    $("#recordsRows").innerHTML = records.map((record) => `<tr>
-      <td>${esc(record.username)}</td>
-      <td>${esc(record.role)}</td>
-      <td>${esc(formatRecordTime(record.login_at))}</td>
-      <td>${record.logout_at ? esc(formatRecordTime(record.logout_at)) : "Still signed in"}</td>
-      <td>${formatRecordDuration(record.login_at, record.logout_at)}</td>
-    </tr>`).join("") || `<tr><td colspan="5">No login records found yet.</td></tr>`;
+    state.loginRecords = await api("/admin/login-records");
+    renderLoginRecords();
   } catch (error) {
+    state.loginRecords = [];
     $("#recordsRows").innerHTML = "";
     if (error.status === 403) {
       $("#recordsError").textContent = "You don't have permission to view login records. Ask an administrator for access.";
@@ -560,6 +594,8 @@ $("#recordsBtn").onclick = async () => {
 };
 $("#recordsRefresh").onclick = loadLoginRecords;
 $("#recordsClose").onclick = () => $("#recordsDialog").close();
+$("#recordsUserFilter").oninput = renderLoginRecords;
+$("#recordsDateFilter").oninput = renderLoginRecords;
 
 function renderUserStatuses() {
   const records = state.userStatuses.filter((record) =>
@@ -573,9 +609,12 @@ function renderUserStatuses() {
   }
   $("#userStatusRows").innerHTML = records.map((record) => {
     const status = record.status.toLowerCase();
+    const expanded = state.expandedStatusUsers.has(record.id);
     const logoutAt = record.session_status === "active"
       ? "Still signed in"
-      : (record.logout_at ? formatRecordTime(record.logout_at) : "—");
+      : (record.ended_at
+        ? `${formatRecordTime(record.ended_at)}${record.logout_at ? "" : " (expired)"}`
+        : "—");
     const restrictionLabel = record.action_until
       ? formatRemaining(record.action_until)
       : (record.account_action ? "Indefinite" : "");
@@ -594,8 +633,13 @@ function renderUserStatuses() {
       }
       return `<td><button type="button" class="moderation-action" data-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
     }).join("");
-    return `<tr>
-      <td>${esc(record.username)}</td>
+    const userRow = `<tr>
+      <td><div class="status-account-cell">
+        <span>${esc(record.username)}</span>
+        <button type="button" class="session-toggle" data-session-toggle="${record.id}" aria-expanded="${expanded}">
+          ${expanded ? "Hide sessions" : `View sessions (${record.session_count})`}
+        </button>
+      </div></td>
       <td>${esc(record.role)}</td>
       <td><span class="status-badge" data-status="${esc(status)}">${esc(badgeLabel)}</span></td>
       <td>${record.login_at ? esc(formatRecordTime(record.login_at)) : "—"}</td>
@@ -603,7 +647,44 @@ function renderUserStatuses() {
       <td>${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
       ${actions}
     </tr>`;
+    return userRow + (expanded
+      ? `<tr class="status-session-row"><td colspan="9">${renderStatusSessions(record)}</td></tr>`
+      : "");
   }).join("");
+}
+
+function renderStatusSessions(record) {
+  const userId = record.id;
+  if (state.statusSessionLoading.has(userId)) return `<p>Loading session entries…</p>`;
+  if (state.statusSessionErrors.has(userId)) {
+    return `<p class="error" role="alert">${esc(state.statusSessionErrors.get(userId))}</p>`;
+  }
+  const sessions = state.statusSessions.get(userId);
+  if (!sessions) return `<p>Loading session entries…</p>`;
+  if (!sessions.length) return `<p>No login entries recorded in the last 30 days.</p>`;
+  const dailyCounts = new Map();
+  sessions.forEach((session) => dailyCounts.set(session.login_day, session.daily_entry_count));
+  const dailySummary = [...dailyCounts.entries()]
+    .map(([day, count]) => `<span>${esc(day)} UTC: ${count}</span>`)
+    .join("");
+  const rows = sessions.map((session) => `<tr>
+    <td>${session.entry_number}</td>
+    <td>${esc(session.role)}</td>
+    <td>${esc(formatRecordTime(session.login_at))}</td>
+    <td>${session.logout_at
+      ? esc(formatRecordTime(session.logout_at))
+      : session.ended_at ? `${esc(formatRecordTime(session.ended_at))} (expired)` : "Still signed in"}</td>
+    <td>${session.duration_seconds == null ? "—" : formatDuration(session.duration_seconds)}</td>
+    <td>${session.daily_entry_count}</td>
+  </tr>`).join("");
+  return `<section class="status-session-detail" aria-label="Individual session history for ${esc(record.username)}">
+    <h3>Individual login/logout entries</h3>
+    <p class="daily-entry-counts"><strong>Daily login counts (UTC):</strong> ${dailySummary}</p>
+    <div class="status-session-table-wrap"><table class="status-session-table">
+      <thead><tr><th>Entry #</th><th>Role</th><th>Logged in</th><th>Logged out</th><th>Duration</th><th>Entries that day</th></tr></thead>
+      <tbody>${rows}</tbody>
+    </table></div>
+  </section>`;
 }
 
 function formatRemaining(value) {
@@ -639,6 +720,40 @@ async function loadUserStatuses() {
   }
 }
 
+async function loadStatusSessions(userId) {
+  state.statusSessionLoading.add(userId);
+  state.statusSessionErrors.delete(userId);
+  renderUserStatuses();
+  try {
+    state.statusSessions.set(userId, await api(`/admin/users/${userId}/sessions`));
+  } catch (error) {
+    state.statusSessionErrors.set(userId, error.message);
+  } finally {
+    state.statusSessionLoading.delete(userId);
+    renderUserStatuses();
+  }
+}
+
+async function refreshUserStatus() {
+  const expandedUsers = [...state.expandedStatusUsers];
+  state.statusSessions.clear();
+  state.statusSessionErrors.clear();
+  await loadUserStatuses();
+  await Promise.all(expandedUsers.map((userId) => loadStatusSessions(userId)));
+}
+
+async function toggleStatusSessions(userId) {
+  if (state.expandedStatusUsers.has(userId)) {
+    state.expandedStatusUsers.delete(userId);
+    renderUserStatuses();
+    return;
+  }
+  state.expandedStatusUsers.add(userId);
+  state.statusSessions.delete(userId);
+  renderUserStatuses();
+  await loadStatusSessions(userId);
+}
+
 document.querySelectorAll("[data-status-filter]").forEach((button) => {
   button.onclick = () => {
     state.statusFilter = button.dataset.statusFilter;
@@ -653,7 +768,7 @@ $("#statusBtn").onclick = async () => {
   $("#statusDialog").showModal();
   await loadUserStatuses();
 };
-$("#statusRefresh").onclick = loadUserStatuses;
+$("#statusRefresh").onclick = refreshUserStatus;
 $("#statusClose").onclick = () => $("#statusDialog").close();
 
 let moderationTarget = null;
@@ -686,6 +801,11 @@ function openModerationDialog(userId, action) {
 }
 
 $("#userStatusRows").onclick = async (event) => {
+  const sessionsButton = event.target.closest("[data-session-toggle]");
+  if (sessionsButton) {
+    await toggleStatusSessions(Number(sessionsButton.dataset.sessionToggle));
+    return;
+  }
   const actionButton = event.target.closest("[data-action]");
   if (actionButton) {
     openModerationDialog(actionButton.dataset.userId, actionButton.dataset.action);
@@ -697,7 +817,7 @@ $("#userStatusRows").onclick = async (event) => {
   try {
     await api(`/admin/users/${liftButton.dataset.userId}/restore`, { method: "POST" });
     toast(action === "delete" ? "Account restored" : action === "block" ? "Account unblocked" : "Account reactivated");
-    await loadUserStatuses();
+    await refreshUserStatus();
   } catch (error) {
     toast(error.message, true);
   }
@@ -718,7 +838,7 @@ $("#moderationForm").onsubmit = async (event) => {
     $("#moderationDialog").close();
     moderationTarget = null;
     toast("Account action applied");
-    await loadUserStatuses();
+    await refreshUserStatus();
   } catch (error) {
     $("#moderationError").textContent = error.message;
   }
@@ -752,11 +872,47 @@ $("#teamRows").onclick = async (e) => {
 };
 
 /* ---------------------------------------------------------- boot */
-(async () => {
-  if (!state.token) return;
+async function restoreSession() {
+  const token = localStorage.getItem("token");
+  if (!token) {
+    state.token = null;
+    $("#authLoading").hidden = true;
+    $("#auth").hidden = false;
+    return;
+  }
+  state.token = token;
+  state.me = null;
+  $("#auth").hidden = true;
+  $("#app").hidden = true;
+  $("#authLoading").hidden = false;
+  $("#authLoadingMessage").textContent = "Checking your saved session…";
+  $("#authRetry").hidden = true;
+  let validated = false;
   try {
     state.me = await api("/me");
+    validated = true;
+    localStorage.setItem("user", JSON.stringify(state.me));
     if (!localStorage.getItem(LOGIN_AT_KEY)) localStorage.setItem(LOGIN_AT_KEY, String(Date.now()));
     await start();
-  } catch { signOut(); }
-})();
+  } catch (error) {
+    if (!localStorage.getItem("token") || (!validated && [401, 403, 423].includes(error.status))) {
+      state.token = null;
+      state.me = null;
+      localStorage.removeItem("token");
+      localStorage.removeItem("user");
+      localStorage.removeItem(LOGIN_AT_KEY);
+      $("#authLoading").hidden = true;
+      $("#auth").hidden = false;
+    } else {
+      document.body.classList.remove("app-active");
+      $("#app").hidden = true;
+      $("#auth").hidden = true;
+      $("#authLoading").hidden = false;
+      $("#authLoadingMessage").textContent = `Couldn't validate your saved session: ${error.message}`;
+      $("#authRetry").hidden = false;
+    }
+  }
+}
+
+$("#authRetry").onclick = restoreSession;
+restoreSession();

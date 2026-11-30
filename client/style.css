@@ -22,6 +22,12 @@ label input,label select,label textarea{margin-top:.25rem;color:var(--ink)}
 .hint{color:var(--muted);font-size:.82rem;margin:.9rem 0 0}
 
 /* auth — Option B: compact obsidian-glass floating dock */
+.auth-loading{min-height:100vh;display:grid;place-items:center;padding:1.5rem;color:#EBF6F5}
+.auth-loading-card{display:flex;min-width:min(320px,90vw);flex-direction:column;align-items:center;gap:.85rem;padding:1.5rem 2rem;border:1px solid rgba(46,242,184,.22);border-radius:16px;background:rgba(7,19,27,.82);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.auth-loading-card p{margin:0;color:#d8e9e7;text-align:center}
+.auth-loading-spinner{width:26px;height:26px;border:3px solid rgba(46,242,184,.22);border-top-color:#2ef2b8;border-radius:50%;animation:auth-spin .8s linear infinite}
+.auth-loading-card button{color:#fff;background:#0F9D8A;border-color:#0F9D8A}
+@keyframes auth-spin{to{transform:rotate(360deg)}}
 .auth{min-height:100vh;display:grid;place-items:center;padding:1.5rem;position:relative;z-index:1}
 .auth-card{
   width:min(395px,100%);
@@ -218,8 +224,12 @@ dialog.team-dialog{width:min(820px,90vw);max-height:75vh;overflow-x:hidden;overf
 dialog::backdrop{background:rgba(15,23,42,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 dialog h2{margin-bottom:1rem}
 .records-note{margin:-.6rem 0 1rem;color:var(--muted);font-size:.9rem}
+.records-filters{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,.45fr);gap:.8rem;margin-bottom:.6rem}
+.records-filters label{margin:0}
+.records-filters input{margin-top:.25rem}
 .records-table-wrap{max-height:min(55vh,480px);overflow:auto}
 .records-table-wrap table{font-size:.85rem}
+#recordsDialog .records-table-wrap table{min-width:780px}
 .status-controls{display:flex;align-items:center;justify-content:space-between;gap:1rem;margin-bottom:.75rem}
 .status-filters{display:flex;gap:.35rem}
 .status-filter{background:#f1f5f9;color:#334155}
@@ -233,6 +243,15 @@ dialog h2{margin-bottom:1rem}
 .status-table-wrap td button{padding:.32rem .48rem;font-size:.78rem;white-space:nowrap}
 .status-table-wrap [data-action=delete]{border-color:#fecaca;color:#b91c1c}
 .status-table-wrap [data-action=block]{border-color:#fed7aa;color:#9a3412}
+.status-account-cell{display:flex;min-width:150px;flex-direction:column;align-items:flex-start;gap:.3rem}
+.session-toggle{padding:.2rem .4rem;font-size:.74rem;white-space:nowrap}
+.status-session-row>td{padding:0;background:#f8fafc}
+.status-session-detail{padding:.75rem}
+.status-session-detail h3{margin:0 0 .45rem;font-size:.95rem}
+.daily-entry-counts{display:flex;flex-wrap:wrap;gap:.35rem .7rem;margin:0 0 .6rem;color:var(--muted);font-size:.8rem}
+.status-session-table-wrap{max-height:300px;overflow:auto}
+.status-table-wrap .status-session-table{min-width:800px}
+.status-session-table th{position:sticky;top:0;z-index:1}
 dialog.moderation-dialog{width:min(460px,92vw);max-width:92vw;padding:1.4rem;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,.65)}
 .moderation-dialog h2{color:#fff}
 .moderation-dialog>p{margin:.5rem 0 1rem;color:#cbd5e1}
@@ -277,5 +296,6 @@ body.app-active{
 
 @media (max-width:860px){.board{grid-template-columns:1fr}.top{padding:.7rem 1rem}}
 @media (max-width:520px){.task-detail-meta{grid-template-columns:1fr}.task-details-header{align-items:flex-start}}
+@media (max-width:520px){.records-filters{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media (prefers-reduced-motion:reduce){.card:hover,.card:focus-visible{transform:none}}

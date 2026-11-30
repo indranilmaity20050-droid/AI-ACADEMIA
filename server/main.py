@@ -130,6 +130,10 @@ def init_db():
                ON login_sessions(login_at DESC)"""
         )
         conn.execute(
+            """CREATE INDEX IF NOT EXISTS idx_login_sessions_user_login_at
+               ON login_sessions(user_id, login_at DESC, id DESC)"""
+        )
+        conn.execute(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT"
         )
         conn.execute(
@@ -414,7 +418,7 @@ def auth_response(user_id: int) -> dict:
     execute("UPDATE users SET force_logout_after=NULL WHERE id=?", (user_id,))
     user = dict(query("SELECT id, username, role FROM users WHERE id=?", (user_id,), one=True))
     token_id = secrets.token_urlsafe(24)
-    expires_at = int(time.time()) + 12 * 3600
+    expires_at = int(time.time()) + 30 * 24 * 3600
     login_at = now()
     expires_at_text = datetime.fromtimestamp(expires_at, timezone.utc).isoformat(timespec="seconds")
     execute(
@@ -440,12 +444,13 @@ async def register(body: Credentials):
         )
     except psycopg.errors.UniqueViolation:
         raise HTTPException(409, "That username is taken")
+    response = auth_response(uid)
     await hub.broadcast({"type": "users_changed"})
-    return auth_response(uid)
+    return response
 
 
 @app.post("/api/auth/login")
-def login(body: Credentials):
+async def login(body: Credentials):
     row = query("SELECT id, password_hash FROM users WHERE username=?", (body.username,), one=True)
     if not row or not verify_pw(body.password, row["password_hash"]):
         raise HTTPException(401, "Wrong username or password")
@@ -458,11 +463,13 @@ def login(body: Credentials):
     )
     if error := account_access_error(dict(account)):
         raise HTTPException(403, error)
-    return auth_response(row["id"])
+    response = auth_response(row["id"])
+    await hub.broadcast({"type": "users_changed"})
+    return response
 
 
 @app.post("/api/auth/logout")
-def logout(
+async def logout(
     creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer),
     user: dict = Depends(current_user),
 ):
@@ -476,22 +483,43 @@ def logout(
                WHERE token_id=? AND user_id=? AND logout_at IS NULL""",
             (now(), token_id, user["id"]),
         )
+    await hub.broadcast({"type": "users_changed"})
     return {"ok": True}
+
+
+def login_history_cutoff() -> str:
+    return (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
+
+
+def prune_login_sessions() -> str:
+    cutoff = login_history_cutoff()
+    execute("DELETE FROM login_sessions WHERE login_at < ?", (cutoff,))
+    return cutoff
 
 
 @app.get("/api/admin/login-records")
 def login_records(_: dict = Depends(require("user:manage"))):
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).isoformat(timespec="seconds")
-    execute("DELETE FROM login_sessions WHERE login_at < ?", (cutoff,))
+    cutoff = prune_login_sessions()
+    current_time = now()
     rows = query(
-        """SELECT u.username, s.role, s.login_at, s.logout_at
+        """SELECT s.id AS session_id, s.user_id, u.username, s.role,
+                  s.login_at, s.logout_at, s.expires_at,
+                  ROW_NUMBER() OVER (
+                      PARTITION BY s.user_id ORDER BY s.login_at, s.id
+                  ) AS entry_number
            FROM login_sessions s
            JOIN users u ON u.id = s.user_id
-           WHERE s.login_at >= ?
+           WHERE s.login_at >= ? AND u.role <> 'admin'
            ORDER BY s.login_at DESC, s.id DESC""",
         (cutoff,),
     )
-    return [dict(row) for row in rows]
+    records = []
+    for row in rows:
+        record = dict(row)
+        record["ended_at"] = session_ended_at(record, current_time)
+        record["duration_seconds"] = session_duration_for_record(record, current_time)
+        records.append(record)
+    return records
 
 
 def session_duration_seconds(start_at: Optional[str], end_at: Optional[str]) -> Optional[int]:
@@ -506,8 +534,26 @@ def session_duration_seconds(start_at: Optional[str], end_at: Optional[str]) -> 
     return max(0, int((ended - started).total_seconds()))
 
 
+def session_ended_at(record: dict, current_time: str) -> Optional[str]:
+    if record["logout_at"]:
+        return record["logout_at"]
+    expires_at = datetime.fromisoformat(record["expires_at"])
+    current = datetime.fromisoformat(current_time)
+    if expires_at.tzinfo is None:
+        expires_at = expires_at.replace(tzinfo=timezone.utc)
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    return record["expires_at"] if expires_at <= current else None
+
+
+def session_duration_for_record(record: dict, current_time: str) -> Optional[int]:
+    end_at = session_ended_at(record, current_time) or current_time
+    return session_duration_seconds(record["login_at"], end_at)
+
+
 @app.get("/api/admin/user-status")
 def user_status(_: dict = Depends(require("user:manage"))):
+    cutoff = login_history_cutoff()
     user_ids = query("SELECT id FROM users WHERE role <> 'admin'")
     for user_row in user_ids:
         expire_account_action(user_row["id"])
@@ -515,22 +561,16 @@ def user_status(_: dict = Depends(require("user:manage"))):
     rows = query(
         """SELECT u.id, u.username, u.role, u.account_status,
                   u.account_action, u.action_until,
-                  active.login_at AS active_login_at,
                   latest.login_at AS latest_login_at,
                   latest.logout_at AS latest_logout_at,
-                  latest.expires_at AS latest_expires_at
+                  latest.expires_at AS latest_expires_at,
+                  latest.not_expired AS latest_not_expired,
+                  (SELECT COUNT(*) FROM login_sessions AS s
+                   WHERE s.user_id=u.id AND s.login_at >= ?) AS session_count
            FROM users AS u
            LEFT JOIN LATERAL (
-               SELECT s.login_at
-               FROM login_sessions AS s
-               WHERE s.user_id=u.id
-                 AND s.logout_at IS NULL
-                 AND s.expires_at::timestamptz > ?::timestamptz
-               ORDER BY s.login_at DESC, s.id DESC
-               LIMIT 1
-           ) AS active ON TRUE
-           LEFT JOIN LATERAL (
-               SELECT s.login_at, s.logout_at, s.expires_at
+               SELECT s.login_at, s.logout_at, s.expires_at,
+                      s.expires_at::timestamptz > ?::timestamptz AS not_expired
                FROM login_sessions AS s
                WHERE s.user_id=u.id
                ORDER BY s.login_at DESC, s.id DESC
@@ -538,14 +578,24 @@ def user_status(_: dict = Depends(require("user:manage"))):
            ) AS latest ON TRUE
            WHERE u.role <> 'admin'
            ORDER BY u.username""",
-        (current_time,),
+        (cutoff, current_time),
     )
     statuses = []
     for row in rows:
         is_restricted = row["account_status"] != "active" or row["account_action"] == "inactive"
-        is_active = row["active_login_at"] is not None and not is_restricted
-        login_at = row["active_login_at"] if is_active else row["latest_login_at"]
-        logout_at = None if is_active else row["latest_logout_at"]
+        login_at = row["latest_login_at"]
+        logout_at = row["latest_logout_at"]
+        ended_at = logout_at or (
+            row["latest_expires_at"]
+            if login_at is not None and not row["latest_not_expired"]
+            else None
+        )
+        is_active = (
+            login_at is not None
+            and logout_at is None
+            and row["latest_not_expired"]
+            and not is_restricted
+        )
         end_at = current_time if is_active else (logout_at or row["latest_expires_at"])
         if row["account_status"] == "blocked":
             status = "Blocked"
@@ -562,11 +612,47 @@ def user_status(_: dict = Depends(require("user:manage"))):
             "account_status": row["account_status"],
             "account_action": row["account_action"],
             "action_until": row["action_until"],
+            "session_count": row["session_count"],
             "login_at": login_at,
             "logout_at": logout_at,
+            "ended_at": ended_at,
             "duration_seconds": session_duration_seconds(login_at, end_at),
         })
     return statuses
+
+
+@app.get("/api/admin/users/{user_id}/sessions")
+def user_sessions(user_id: int, _: dict = Depends(require("user:manage"))):
+    target = query(
+        "SELECT id FROM users WHERE id=? AND role <> 'admin'",
+        (user_id,),
+        one=True,
+    )
+    if not target:
+        raise HTTPException(404, "Non-admin account not found")
+    cutoff = login_history_cutoff()
+    current_time = now()
+    rows = query(
+        """SELECT s.id AS session_id, s.role, s.login_at, s.logout_at, s.expires_at,
+                  (s.login_at::timestamptz AT TIME ZONE 'UTC')::date::text AS login_day,
+                  ROW_NUMBER() OVER (
+                      PARTITION BY s.user_id ORDER BY s.login_at, s.id
+                  ) AS entry_number,
+                  COUNT(*) OVER (
+                      PARTITION BY (s.login_at::timestamptz AT TIME ZONE 'UTC')::date
+                  ) AS daily_entry_count
+           FROM login_sessions AS s
+           WHERE s.user_id=? AND s.login_at >= ?
+           ORDER BY s.login_at DESC, s.id DESC""",
+        (user_id, cutoff),
+    )
+    sessions = []
+    for row in rows:
+        session = dict(row)
+        session["ended_at"] = session_ended_at(session, current_time)
+        session["duration_seconds"] = session_duration_for_record(session, current_time)
+        sessions.append(session)
+    return sessions
 
 
 @app.post("/api/auth/reset-password")

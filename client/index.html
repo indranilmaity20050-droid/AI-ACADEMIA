@@ -38,7 +38,15 @@
   </defs>
 </svg>
 
-<section id="auth" class="auth">
+<div id="authLoading" class="auth-loading" role="status" aria-live="polite">
+  <div class="auth-loading-card">
+    <span class="auth-loading-spinner" aria-hidden="true"></span>
+    <p id="authLoadingMessage">Checking your session…</p>
+    <button type="button" id="authRetry" hidden>Try again</button>
+  </div>
+</div>
+
+<section id="auth" class="auth" hidden>
   <div class="auth-card">
     <header class="auth-head">
       <div class="auth-logo">
@@ -175,9 +183,13 @@
   <h2>Record &amp; time</h2>
   <p class="records-note">Sign-in and sign-out history for managers, members, and viewers. Records are automatically deleted after 30 days.</p>
   <p id="recordsError" class="error" role="alert"></p>
+  <div class="records-filters">
+    <label>Filter by account<input id="recordsUserFilter" type="search" placeholder="Search account"></label>
+    <label>Login date<input id="recordsDateFilter" type="date"></label>
+  </div>
   <div class="records-table-wrap">
     <table>
-      <thead><tr><th>Account</th><th>Role</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
+      <thead><tr><th>Account</th><th>Role</th><th>Entry #</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
       <tbody id="recordsRows"></tbody>
     </table>
   </div>
@@ -189,7 +201,7 @@
 
 <dialog id="statusDialog" class="records-dialog status-dialog">
   <h2>User Status</h2>
-  <p class="records-note">Current login status for managers, members, and viewers.</p>
+  <p class="records-note">Current login status for managers, members, and viewers. Expand a user to review individual sessions and daily login counts.</p>
   <p id="userStatusError" class="error" role="alert"></p>
   <div class="status-controls">
     <div class="status-filters" role="group" aria-label="Filter users by status">
