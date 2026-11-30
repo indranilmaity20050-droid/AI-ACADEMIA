@@ -1,3 +1,5 @@
+import base64
+import binascii
 import hashlib
 import hmac
 import os
@@ -98,7 +100,9 @@ def init_db():
                 action_until TEXT,
                 force_logout_after TEXT,
                 pending_promotion_role TEXT,
-                promotion_seen BOOLEAN NOT NULL DEFAULT TRUE)
+                promotion_seen BOOLEAN NOT NULL DEFAULT TRUE,
+                avatar_type TEXT NOT NULL DEFAULT 'initials',
+                avatar_value TEXT NOT NULL DEFAULT '')
             """
         )
         conn.execute(
@@ -159,6 +163,12 @@ def init_db():
         conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS pending_promotion_role TEXT")
         conn.execute(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS promotion_seen BOOLEAN NOT NULL DEFAULT TRUE"
+        )
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_type TEXT NOT NULL DEFAULT 'initials'"
+        )
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_value TEXT NOT NULL DEFAULT ''"
         )
         conn.execute("ALTER TABLE users ALTER COLUMN role SET DEFAULT 'viewer'")
         conn.commit()
@@ -388,6 +398,11 @@ class ModerationIn(BaseModel):
     indefinite: bool = False
 
 
+class AvatarPatchIn(BaseModel):
+    avatar_type: Literal["initials", "image", "emoji", "preset"]
+    avatar_value: str = Field("", max_length=400_000)
+
+
 class ResetPasswordIn(BaseModel):
     username: str = Field(
         min_length=11,
@@ -441,7 +456,8 @@ def ensure_user(user_id: int):
 def auth_response(user_id: int) -> dict:
     execute("UPDATE users SET force_logout_after=NULL WHERE id=?", (user_id,))
     user = dict(query(
-        """SELECT id, username, role, pending_promotion_role, promotion_seen
+        """SELECT id, username, role, pending_promotion_role, promotion_seen,
+                  avatar_type, avatar_value
            FROM users WHERE id=?""",
         (user_id,),
         one=True,
@@ -699,11 +715,50 @@ def reset_password(body: ResetPasswordIn):
 @app.get("/api/me")
 def me(user: dict = Depends(current_user)):
     promotion = query(
-        "SELECT pending_promotion_role, promotion_seen FROM users WHERE id=?",
+        """SELECT pending_promotion_role, promotion_seen, avatar_type, avatar_value
+           FROM users WHERE id=?""",
         (user["id"],),
         one=True,
     )
     return public_user({**user, **dict(promotion)})
+
+
+@app.patch("/api/me/avatar")
+async def update_my_avatar(body: AvatarPatchIn, user: dict = Depends(current_user)):
+    if body.avatar_type == "initials" and body.avatar_value:
+        raise HTTPException(422, "Initials avatars don't accept a custom value")
+    if body.avatar_type == "emoji" and body.avatar_value not in {
+        "🙂", "😎", "🤩", "🌻", "🐱", "🚀", "💜", "🐼",
+    }:
+        raise HTTPException(422, "Choose a valid emoji")
+    if body.avatar_type == "preset" and body.avatar_value not in {
+        "fox", "cat", "leaf", "sun", "moon", "rocket", "flower", "wave",
+    }:
+        raise HTTPException(422, "Choose a valid sample avatar")
+    if body.avatar_type == "image":
+        prefix = "data:image/jpeg;base64,"
+        if not body.avatar_value.startswith(prefix):
+            raise HTTPException(422, "Upload a supported image")
+        try:
+            image_data = base64.b64decode(body.avatar_value[len(prefix):], validate=True)
+        except (binascii.Error, ValueError):
+            raise HTTPException(422, "Upload a valid image")
+        if len(image_data) > 300_000 or not image_data.startswith(b"\xff\xd8\xff"):
+            raise HTTPException(422, "Image is invalid or too large")
+
+    execute(
+        "UPDATE users SET avatar_type=?, avatar_value=? WHERE id=?",
+        (body.avatar_type, body.avatar_value, user["id"]),
+    )
+    await hub.broadcast(
+        {"type": "avatar_changed", "user_id": user["id"]},
+        only_user=user["id"],
+    )
+    return public_user({
+        **user,
+        "avatar_type": body.avatar_type,
+        "avatar_value": body.avatar_value,
+    })
 
 
 @app.post("/api/me/ack-promotion")

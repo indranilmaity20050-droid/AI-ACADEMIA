@@ -10,6 +10,16 @@ const API_BASE_URL = (
 const RANK = { high: 0, medium: 1, low: 2 };
 const EMPTY = { todo: "Nothing waiting. Add a task to get started.", in_progress: "Drag a task here when work starts.", done: "Finished tasks land here." };
 const LOGIN_AT_KEY = "loginAt";
+const AVATAR_PRESETS = {
+  fox: { emoji: "🦊", background: "#ffedd5" },
+  cat: { emoji: "🐈", background: "#fce7f3" },
+  leaf: { emoji: "🍃", background: "#dcfce7" },
+  sun: { emoji: "☀️", background: "#fef3c7" },
+  moon: { emoji: "🌙", background: "#e0e7ff" },
+  rocket: { emoji: "🚀", background: "#dbeafe" },
+  flower: { emoji: "🌸", background: "#fce7f3" },
+  wave: { emoji: "🌊", background: "#cffafe" },
+};
 
 const state = {
   token: localStorage.getItem("token"), me: null, tasks: new Map(),
@@ -184,6 +194,7 @@ async function signOut(options = {}) {
   localStorage.removeItem("token");
   localStorage.removeItem("user");
   localStorage.removeItem(LOGIN_AT_KEY);
+  delete document.body.dataset.role;
   closeProfile();
   state.ws?.close();
   if ($("#promotionDialog").open) $("#promotionDialog").close();
@@ -211,6 +222,100 @@ function updateSessionDetails() {
   $("#sessionDuration").textContent = formatDuration(Math.max(0, Math.floor((Date.now() - loginAt) / 1000)));
 }
 
+function renderAvatarContents(element, user) {
+  element.replaceChildren();
+  element.style.removeProperty("background-color");
+  const type = user.avatar_type;
+  const value = user.avatar_value || "";
+
+  if (type === "image" && value.startsWith("data:image/jpeg;base64,")) {
+    const image = document.createElement("img");
+    image.alt = "";
+    image.src = value;
+    element.dataset.avatarType = "image";
+    element.append(image);
+  } else if (type === "emoji" && value) {
+    element.dataset.avatarType = "emoji";
+    element.textContent = value;
+  } else if (type === "preset" && AVATAR_PRESETS[value]) {
+    element.dataset.avatarType = "preset";
+    element.style.backgroundColor = AVATAR_PRESETS[value].background;
+    element.textContent = AVATAR_PRESETS[value].emoji;
+  } else {
+    element.dataset.avatarType = "initials";
+    element.textContent = user.username.split("@")[0].slice(0, 2).toUpperCase();
+  }
+}
+
+function renderProfileAvatar() {
+  if (!state.me) return;
+  const type = state.me.avatar_type || "initials";
+  const value = state.me.avatar_value || "";
+  const profileButton = $("#profileBtn");
+  profileButton.dataset.role = state.me.role;
+  profileButton.title = `${state.me.username} (${state.me.role})`;
+  profileButton.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
+  renderAvatarContents(profileButton, state.me);
+  renderAvatarContents($("#profileAvatarPreview"), state.me);
+  $("#avatarInitialsButton").setAttribute("aria-pressed", String(type === "initials"));
+  $("#profilePopover").querySelectorAll("button[data-avatar-type]").forEach((button) => {
+    button.setAttribute(
+      "aria-pressed",
+      String(button.dataset.avatarType === type && button.dataset.avatarValue === value),
+    );
+  });
+}
+
+async function saveAvatar(type, value) {
+  try {
+    const result = await api("/me/avatar", {
+      method: "PATCH",
+      body: { avatar_type: type, avatar_value: value },
+    });
+    state.me = { ...state.me, avatar_type: result.avatar_type, avatar_value: result.avatar_value };
+    localStorage.setItem("user", JSON.stringify(state.me));
+    renderProfileAvatar();
+    toast("Profile picture updated");
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+async function cropAvatarImage(file) {
+  if (!file.type.startsWith("image/")) throw new Error("Choose an image file.");
+  if (file.size > 12 * 1024 * 1024) throw new Error("Choose an image smaller than 12 MB.");
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+    const side = Math.min(image.naturalWidth, image.naturalHeight);
+    if (!side) throw new Error("This image couldn't be opened.");
+    const canvas = document.createElement("canvas");
+    canvas.width = 320;
+    canvas.height = 320;
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Image editing isn't available in this browser.");
+    context.drawImage(
+      image,
+      (image.naturalWidth - side) / 2,
+      (image.naturalHeight - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      canvas.width,
+      canvas.height,
+    );
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+    if (dataUrl.length > 400_000) throw new Error("This image couldn't be compressed enough. Choose another photo.");
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
 function closeProfile() {
   $("#profilePopover").hidden = true;
   $("#profileBtn").setAttribute("aria-expanded", "false");
@@ -222,7 +327,9 @@ function positionProfilePopover() {
   if (window.matchMedia("(max-width: 640px)").matches) {
     const trigger = $("#profileBtn").getBoundingClientRect();
     popover.style.position = "fixed";
-    popover.style.top = `${trigger.bottom + 8}px`;
+    const visibleHeight = window.visualViewport?.height || window.innerHeight;
+    const availableTop = visibleHeight - popover.getBoundingClientRect().height - 12;
+    popover.style.top = `${Math.max(12, Math.min(trigger.bottom + 8, availableTop))}px`;
     popover.style.right = "12px";
     popover.style.left = "auto";
   } else {
@@ -243,6 +350,27 @@ function toggleProfile() {
 
 $("#profileBtn").onclick = toggleProfile;
 window.addEventListener("resize", positionProfilePopover);
+window.visualViewport?.addEventListener("resize", positionProfilePopover);
+$("#avatarUploadButton").onclick = () => $("#avatarUploadInput").click();
+$("#avatarCameraButton").onclick = () => $("#avatarCameraInput").click();
+$("#avatarUploadInput").onchange = async (event) => {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  if (!file) return;
+  try {
+    await saveAvatar("image", await cropAvatarImage(file));
+  } catch (error) {
+    toast(error.message, true);
+  } finally {
+    input.value = "";
+  }
+};
+$("#avatarCameraInput").onchange = $("#avatarUploadInput").onchange;
+$("#profilePopover").addEventListener("click", async (event) => {
+  const choice = event.target.closest("button[data-avatar-type]");
+  if (choice) await saveAvatar(choice.dataset.avatarType, choice.dataset.avatarValue);
+  if (event.target.closest("#avatarInitialsButton")) await saveAvatar("initials", "");
+});
 $("#mobileJumpBtn").onclick = () => {
   const menu = $("#mobileJumpMenu");
   menu.hidden = !menu.hidden;
@@ -381,6 +509,13 @@ async function handle(msg) {
       render();
       maybeShowPendingPromotion();
       break;
+    case "avatar_changed":
+      if (state.me && Number(msg.user_id) === Number(state.me.id)) {
+        state.me = await api("/me");
+        localStorage.setItem("user", JSON.stringify(state.me));
+        renderProfileAvatar();
+      }
+      break;
     case "access_revoked":
       await signOut({ serverLogout: false, message: msg.message });
       break;
@@ -407,10 +542,8 @@ function card(t) {
 
 function render() {
   if (!state.me) return;
-  const profileBtn = $("#profileBtn");
-  profileBtn.textContent = state.me.username.split("@")[0].slice(0, 2).toUpperCase();
-  profileBtn.title = `${state.me.username} (${state.me.role})`;
-  profileBtn.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
+  document.body.dataset.role = state.me.role;
+  renderProfileAvatar();
   const roleTitle = state.me.role.charAt(0).toUpperCase() + state.me.role.slice(1);
   $("#dashboardTitle").textContent = `${roleTitle} Dashboard`;
   $("#profileEmail").textContent = state.me.username;

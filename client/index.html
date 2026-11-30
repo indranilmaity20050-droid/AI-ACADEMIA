@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=2">
+  <link rel="stylesheet" href="style.css?v=3">
 </head>
 <body>
 <canvas id="bg3d" aria-hidden="true"></canvas>
@@ -107,23 +107,52 @@
       </div>
       <div class="live" id="live"><span class="dot"></span><span id="liveText">Connecting</span></div>
     </div>
-    <div class="mobile-jump">
-      <button type="button" id="mobileJumpBtn" aria-label="Open section menu" aria-expanded="false">☰</button>
-      <nav id="mobileJumpMenu" class="mobile-jump-menu" aria-label="Jump to task status" hidden>
-        <a href="#lane-todo" data-jump-status="todo">To do</a>
-        <a href="#lane-in_progress" data-jump-status="in_progress">In progress</a>
-        <a href="#lane-done" data-jump-status="done">Done</a>
-      </nav>
-    </div>
     <div class="me">
       <button id="statusBtn" hidden>Status</button>
       <button id="teamBtn" hidden>Team &amp; roles</button>
       <button id="recordsBtn" hidden>Record &amp; time</button>
       <button id="requisitionBtn" hidden>New Requisition</button>
+    </div>
+    <div class="mobile-header-controls">
       <div class="profile-menu">
         <button type="button" id="profileBtn" class="av profile-trigger" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
         <section id="profilePopover" class="profile-popover" role="dialog" aria-labelledby="profileEmail" hidden>
           <strong id="profileEmail"></strong>
+          <div class="profile-avatar-customizer">
+            <div class="profile-avatar-current">
+              <div id="profileAvatarPreview" class="profile-avatar-preview" aria-hidden="true"></div>
+              <div><strong>Profile picture</strong><span>Choose a photo, emoji, or sample avatar.</span></div>
+            </div>
+            <div class="profile-avatar-actions">
+              <button type="button" id="avatarUploadButton">Upload from device</button>
+              <button type="button" id="avatarCameraButton">Take a picture</button>
+              <input id="avatarUploadInput" class="avatar-file-input" type="file" accept="image/*" aria-label="Upload a profile picture from your device">
+              <input id="avatarCameraInput" class="avatar-file-input" type="file" accept="image/*" capture="user" aria-label="Take a profile picture with your camera">
+            </div>
+            <p class="avatar-picker-heading">Choose an emoji</p>
+            <div id="avatarEmojiOptions" class="avatar-choice-grid" aria-label="Emoji avatars">
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🙂" aria-label="Choose smiling face">🙂</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="😎" aria-label="Choose cool face">😎</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🤩" aria-label="Choose star-struck face">🤩</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🌻" aria-label="Choose sunflower">🌻</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🐱" aria-label="Choose cat">🐱</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🚀" aria-label="Choose rocket">🚀</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="💜" aria-label="Choose purple heart">💜</button>
+              <button type="button" data-avatar-type="emoji" data-avatar-value="🐼" aria-label="Choose panda">🐼</button>
+            </div>
+            <p class="avatar-picker-heading">Sample avatars</p>
+            <div id="avatarPresetOptions" class="avatar-choice-grid" aria-label="Sample avatars">
+              <button type="button" data-avatar-type="preset" data-avatar-value="fox" aria-label="Choose fox avatar">🦊</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="cat" aria-label="Choose cat avatar">🐈</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="leaf" aria-label="Choose leaf avatar">🍃</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="sun" aria-label="Choose sun avatar">☀️</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="moon" aria-label="Choose moon avatar">🌙</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="rocket" aria-label="Choose rocket avatar">🚀</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="flower" aria-label="Choose flower avatar">🌸</button>
+              <button type="button" data-avatar-type="preset" data-avatar-value="wave" aria-label="Choose wave avatar">🌊</button>
+            </div>
+            <button type="button" id="avatarInitialsButton" class="avatar-initials-button">Use initials</button>
+          </div>
           <div class="profile-detail"><span>Role</span><strong id="profileRole"></strong></div>
           <div class="profile-detail"><span>Login time</span><time id="loginTime"></time></div>
           <div class="profile-detail"><span>Time online</span><time id="sessionDuration">00:00:00</time></div>
@@ -132,6 +161,14 @@
         <button type="button" id="logoutIcon" class="logout-icon" aria-label="Sign out" title="Sign out">
           <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M10 17l5-5-5-5M15 12H3m9-7h6a2 2 0 012 2v10a2 2 0 01-2 2h-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </button>
+      </div>
+      <div class="mobile-jump">
+        <button type="button" id="mobileJumpBtn" aria-label="Open section menu" aria-expanded="false">☰</button>
+        <nav id="mobileJumpMenu" class="mobile-jump-menu" aria-label="Jump to task status" hidden>
+          <a href="#lane-todo" data-jump-status="todo">To do</a>
+          <a href="#lane-in_progress" data-jump-status="in_progress">In progress</a>
+          <a href="#lane-done" data-jump-status="done">Done</a>
+        </nav>
       </div>
     </div>
   </header>
@@ -378,6 +415,6 @@
 <div id="toasts" aria-live="polite"></div>
 <script src="bg3d.js?v=5"></script>
 <script>window.TODOZY_BACKEND_URL = "https://todozy.onrender.com";</script>
-<script src="app.js"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>
