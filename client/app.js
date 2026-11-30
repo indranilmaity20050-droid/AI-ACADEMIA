@@ -650,22 +650,68 @@ async function handle(msg) {
 }
 
 /* ---------------------------------------------------------- rendering */
+function formatTaskTimestamp(value, includeSeconds = true) {
+  if (!value) return "Time not recorded";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "Time not recorded";
+  return date.toLocaleString(undefined, {
+    month: "short", day: "numeric", year: "numeric",
+    hour: "numeric", minute: "2-digit", ...(includeSeconds ? { second: "2-digit" } : {}),
+  });
+}
+
+function formatElapsedTime(value, now = Date.now()) {
+  const timestamp = Date.parse(value);
+  if (!Number.isFinite(timestamp)) return "Time unavailable";
+  const minutesElapsed = Math.max(0, Math.floor((now - timestamp) / 60000));
+  const days = Math.floor(minutesElapsed / 1440);
+  const hours = Math.floor((minutesElapsed % 1440) / 60);
+  const minutes = minutesElapsed % 60;
+  if (days) return `${days}d ${hours}h ${minutes}m ago`;
+  if (hours) return `${hours} hours ${minutes} mins ago`;
+  return `${minutes} mins ago`;
+}
+
+function taskArrivalTime(task) {
+  return task.assigned_at || task.created_at;
+}
+
 function card(t) {
   const edit = canModify(t, "update"), del = canModify(t, "delete");
-  const userLabel = t.assignee_name
-    ? `Assigned to: ${t.assignee_name}`
-    : t.creator_name ? `Created by: ${t.creator_name}` : "Unassigned";
+  const arrivalTime = taskArrivalTime(t);
+  const arrivalLabel = t.assigned_at ? "Assigned" : "Created";
+  const creator = t.creator_name || "—";
+  const assigner = t.assigned_by_name || creator;
+  const attributionLabel = t.assigned_by_name ? "Assigned by" : "Created by";
+  const assignee = t.assignee_name || "Unassigned";
+  const arrivalTitle = `${arrivalLabel} ${formatTaskTimestamp(arrivalTime)}`;
   return `<article class="card ${state.flash.has(t.id) ? "flash" : ""}" data-id="${t.id}" data-pri="${t.priority}" draggable="${edit}" tabindex="0" aria-label="Task: ${esc(t.title)}. Press Enter to view details." aria-haspopup="dialog">
-    <h3>${esc(t.title)}</h3>
-    ${t.description ? `<p>${esc(t.description)}</p>` : ""}
+    <div class="card-heading">
+      <h3>${esc(t.title)}</h3>
+      <span class="pri">${esc(t.priority)}</span>
+    </div>
+    <div class="card-people">
+      <span title="${esc(attributionLabel)}: ${esc(assigner)}"><b>${t.assigned_by_name ? "Assigned by" : "Created by"}</b><span>${esc(assigner)}</span></span>
+      <span title="Assigned to: ${esc(assignee)}"><b>To</b><span>${esc(assignee)}</span></span>
+    </div>
+    <div class="card-timing" title="${esc(arrivalTitle)}">
+      <time datetime="${esc(arrivalTime || "")}">${esc(arrivalLabel)}: ${esc(formatTaskTimestamp(arrivalTime, false))}</time>
+      <span data-elapsed-at="${esc(arrivalTime || "")}">${esc(formatElapsedTime(arrivalTime))}</span>
+    </div>
     <footer>
-      <span class="card-meta">
-        <span class="pri">${t.priority}</span>
-        <span class="user-badge" title="${esc(userLabel)}">${esc(userLabel)}</span>
-      </span>
-      ${edit || del ? `<span class="acts">${edit ? '<button data-act="edit">Edit</button>' : ""}${del ? '<button data-act="delete">Delete</button>' : ""}</span>` : ""}
-    </footer></article>`;
+      <span class="acts">${edit ? '<button type="button" data-act="edit">Edit</button>' : ""}${del ? '<button type="button" data-act="delete">Delete</button>' : ""}</span>
+    </footer>
+  </article>`;
 }
+
+function updateTaskElapsedLabels() {
+  const now = Date.now();
+  document.querySelectorAll("[data-elapsed-at]").forEach((element) => {
+    element.textContent = formatElapsedTime(element.dataset.elapsedAt, now);
+  });
+}
+
+setInterval(updateTaskElapsedLabels, 60000);
 
 function render() {
   if (!state.me) return;
@@ -786,6 +832,8 @@ board.addEventListener("drop", async (e) => {
 function openTaskDetails(task) {
   if (!task) return;
   const statusLabel = STATUSES.find(([status]) => status === task.status)?.[1] || task.status;
+  const arrivalTime = taskArrivalTime(task);
+  const arrivalLabel = task.assigned_at ? "Time since assignment" : "Time since creation";
   const dialog = $("#taskDetailsDialog");
   dialog.dataset.taskId = task.id;
   $("#taskDetailsTitle").textContent = task.title;
@@ -796,9 +844,16 @@ function openTaskDetails(task) {
     </div>
     <p class="task-detail-description">${task.description ? esc(task.description) : "No description provided."}</p>
     <dl class="task-detail-meta">
-      <div><dt>Assignee</dt><dd>${esc(task.assignee_name || "Unassigned")}</dd></div>
       <div><dt>Created by</dt><dd>${esc(task.creator_name || "—")}</dd></div>
-      <div><dt>Created</dt><dd>${esc(formatRecordTime(task.created_at))}</dd></div>
+      <div><dt>Assigned by</dt><dd>${task.assignee_id
+        ? esc(task.assigned_by_name || "Not recorded for this task")
+        : "—"}</dd></div>
+      <div><dt>Assigned to</dt><dd>${esc(task.assignee_name || "Unassigned")}</dd></div>
+      <div><dt>Created at</dt><dd>${esc(formatTaskTimestamp(task.created_at))}</dd></div>
+      <div><dt>Assigned at</dt><dd>${task.assignee_id
+        ? esc(task.assigned_at ? formatTaskTimestamp(task.assigned_at) : "Not recorded for this task")
+        : "—"}</dd></div>
+      <div><dt>${arrivalLabel}</dt><dd><span data-elapsed-at="${esc(arrivalTime || "")}">${esc(formatElapsedTime(arrivalTime))}</span></dd></div>
       <div><dt>Last updated</dt><dd>${esc(formatRecordTime(task.updated_at))}</dd></div>
     </dl>`;
   $("#taskDetailsActions").innerHTML = `

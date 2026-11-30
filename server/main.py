@@ -115,10 +115,14 @@ def init_db():
                 priority TEXT NOT NULL DEFAULT 'medium',
                 created_by BIGINT NOT NULL REFERENCES users(id),
                 assignee_id BIGINT REFERENCES users(id),
+                assigned_by BIGINT REFERENCES users(id),
+                assigned_at TEXT,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL)
             """
         )
+        conn.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_by BIGINT REFERENCES users(id)")
+        conn.execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS assigned_at TEXT")
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS login_sessions(
@@ -473,9 +477,11 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type"],
 )
 
-TASK_SQL = """SELECT t.*, c.username AS creator_name, a.username AS assignee_name
+TASK_SQL = """SELECT t.*, c.username AS creator_name, a.username AS assignee_name,
+                     assigner.username AS assigned_by_name
               FROM tasks t JOIN users c ON c.id = t.created_by
-              LEFT JOIN users a ON a.id = t.assignee_id"""
+              LEFT JOIN users a ON a.id = t.assignee_id
+              LEFT JOIN users assigner ON assigner.id = t.assigned_by"""
 
 
 def get_task(task_id: int) -> Optional[dict]:
@@ -1268,8 +1274,14 @@ async def create_task(body: TaskIn, user: dict = Depends(require("task:create"))
     ts = now()
     task_id = execute(
         """INSERT INTO tasks(title, description, status, priority, created_by,
-           assignee_id, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)""",
-        (body.title, body.description, body.status, body.priority, user["id"], body.assignee_id, ts, ts),
+           assignee_id, assigned_by, assigned_at, created_at, updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        (
+            body.title, body.description, body.status, body.priority, user["id"],
+            body.assignee_id,
+            user["id"] if body.assignee_id is not None else None,
+            ts if body.assignee_id is not None else None, ts, ts,
+        ),
         return_id=True,
     )
     task = get_task(task_id)
@@ -1291,9 +1303,13 @@ async def update_task(task_id: int, body: TaskPatch, user: dict = Depends(curren
             raise HTTPException(403, "Only managers and admins can assign tasks")
         if changes["assignee_id"] is not None:
             ensure_user(changes["assignee_id"])
+    ts = now()
+    if "assignee_id" in changes and changes["assignee_id"] != task["assignee_id"]:
+        changes["assigned_at"] = ts if changes["assignee_id"] is not None else None
+        changes["assigned_by"] = user["id"] if changes["assignee_id"] is not None else None
     if changes:
         sets = ", ".join(f"{k}=?" for k in changes)  # keys come from the schema, not the client
-        execute(f"UPDATE tasks SET {sets}, updated_at=? WHERE id=?", (*changes.values(), now(), task_id))
+        execute(f"UPDATE tasks SET {sets}, updated_at=? WHERE id=?", (*changes.values(), ts, task_id))
         task = get_task(task_id)
         await hub.broadcast({"type": "task_updated", "task": task, "by": user["username"]})
     return task
