@@ -213,7 +213,7 @@ dialog.task-details-dialog{width:min(620px,92vw);max-height:85vh;overflow-y:auto
 .task-delete-action{border-color:#fecaca;color:#b91c1c}
 .task-delete-action:hover{border-color:#b91c1c;background:#fef2f2}
 dialog.records-dialog{width:min(1000px,94vw)}
-dialog.status-dialog{width:min(1120px,96vw)}
+dialog.status-dialog{width:min(1100px,95vw)}
 dialog.team-dialog{width:min(820px,90vw);max-height:75vh;overflow-x:hidden;overflow-y:auto;padding:1.4rem}
 dialog::backdrop{background:rgba(15,23,42,.72);backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
 dialog h2{margin-bottom:1rem}
@@ -224,10 +224,26 @@ dialog h2{margin-bottom:1rem}
 .status-filters{display:flex;gap:.35rem}
 .status-filter{background:#f1f5f9;color:#334155}
 .status-filter[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:#fff}
-.status-table-wrap table{min-width:780px}
+.status-table-wrap table{min-width:1050px}
 .status-badge{display:inline-flex;align-items:center;border-radius:999px;padding:.12rem .55rem;font-size:.78rem;font-weight:600;white-space:nowrap}
 .status-badge[data-status=active]{background:#dcfce7;color:#166534}
 .status-badge[data-status=inactive]{background:#e2e8f0;color:#475569}
+.status-badge[data-status=blocked]{background:#fee2e2;color:#991b1b}
+.status-badge[data-status=deleted]{background:#e9d5ff;color:#6b21a8}
+.status-table-wrap td button{padding:.32rem .48rem;font-size:.78rem;white-space:nowrap}
+.status-table-wrap [data-action=delete]{border-color:#fecaca;color:#b91c1c}
+.status-table-wrap [data-action=block]{border-color:#fed7aa;color:#9a3412}
+dialog.moderation-dialog{width:min(460px,92vw);max-width:92vw;padding:1.4rem;background:#0f172a;color:#f8fafc;border:1px solid #475569;border-radius:14px;box-shadow:0 24px 80px rgba(0,0,0,.65)}
+.moderation-dialog h2{color:#fff}
+.moderation-dialog>p{margin:.5rem 0 1rem;color:#cbd5e1}
+.moderation-duration{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem}
+.moderation-dialog label{color:#e2e8f0}
+.moderation-dialog label input{color:#0f172a;background:#fff;border-color:#94a3b8}
+.moderation-indefinite{display:flex;align-items:center;gap:.55rem;margin:.5rem 0 1rem}
+.moderation-indefinite input{width:auto;margin:0}
+.moderation-dialog .error{color:#fca5a5}
+.moderation-dialog .actions{margin-top:.5rem}
+.moderation-dialog button:not(.primary){background:#1e293b;color:#f8fafc;border-color:#64748b}
 .team-table-wrap{max-height:min(36vh,340px);overflow-x:hidden;overflow-y:auto;scrollbar-gutter:stable}
 #teamDialog .team-table{table-layout:fixed;margin-bottom:0}
 #teamDialog .team-table th,#teamDialog .team-table td{padding:.6rem .55rem;vertical-align:middle;white-space:nowrap}

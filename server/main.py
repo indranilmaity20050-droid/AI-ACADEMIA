@@ -92,7 +92,11 @@ def init_db():
                 username TEXT UNIQUE NOT NULL,
                 password_hash TEXT NOT NULL,
                 role TEXT NOT NULL DEFAULT 'member',
-                reset_code_hash TEXT)
+                reset_code_hash TEXT,
+                account_status TEXT NOT NULL DEFAULT 'active',
+                account_action TEXT,
+                action_until TEXT,
+                force_logout_after TEXT)
             """
         )
         conn.execute(
@@ -128,6 +132,12 @@ def init_db():
         conn.execute(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_code_hash TEXT"
         )
+        conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status TEXT NOT NULL DEFAULT 'active'"
+        )
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS account_action TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS action_until TEXT")
+        conn.execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS force_logout_after TEXT")
         conn.commit()
     finally:
         conn.close()
@@ -162,8 +172,66 @@ def user_from_token(token: str) -> Optional[dict]:
         uid = int(jwt.decode(token, SECRET, algorithms=[ALGORITHM])["sub"])
     except (jwt.PyJWTError, KeyError, ValueError):
         return None
-    row = query("SELECT id, username, role FROM users WHERE id=?", (uid,), one=True)
+    expire_account_action(uid)
+    row = query(
+        """SELECT id, username, role, account_status, account_action, action_until
+           FROM users WHERE id=?""",
+        (uid,),
+        one=True,
+    )
     return dict(row) if row else None
+
+
+def expire_account_action(user_id: int):
+    row = query(
+        "SELECT action_until FROM users WHERE id=? AND action_until IS NOT NULL",
+        (user_id,),
+        one=True,
+    )
+    if row and datetime.fromisoformat(row["action_until"]) <= datetime.now(timezone.utc):
+        execute(
+            """UPDATE users SET account_status='active', account_action=NULL,
+               action_until=NULL, force_logout_after=NULL WHERE id=?""",
+            (user_id,),
+        )
+
+
+def account_access_error(user: dict) -> Optional[str]:
+    until = user.get("action_until")
+    if until:
+        expiry = datetime.fromisoformat(until)
+        if expiry.tzinfo is None:
+            expiry = expiry.replace(tzinfo=timezone.utc)
+        until_text = expiry.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    else:
+        until_text = "manual reinstatement"
+
+    if user["account_status"] == "blocked":
+        return f"This account is blocked until {until_text}."
+    if user["account_status"] == "deleted":
+        return f"This account is deactivated until {until_text}."
+    if user.get("account_action") == "inactive":
+        if until:
+            return f"This account is temporarily inactive until {until_text}."
+        return "This account is inactive until an administrator reactivates it."
+    return None
+
+
+def token_session_active(token: str, user_id: int) -> bool:
+    try:
+        payload = jwt.decode(token, SECRET, algorithms=[ALGORITHM])
+    except jwt.PyJWTError:
+        return False
+    token_id = payload.get("jti")
+    if not token_id:
+        return False
+    session = query(
+        """SELECT logout_at FROM login_sessions
+           WHERE token_id=? AND user_id=?""",
+        (token_id, user_id),
+        one=True,
+    )
+    return bool(session and session["logout_at"] is None)
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -173,7 +241,11 @@ def current_user(creds: Optional[HTTPAuthorizationCredentials] = Depends(bearer)
     user = user_from_token(creds.credentials) if creds else None
     if not user:
         raise HTTPException(401, "Sign in to continue")
-    return user
+    if error := account_access_error(user):
+        raise HTTPException(423, error)
+    if not token_session_active(creds.credentials, user["id"]):
+        raise HTTPException(401, "This session has ended. Please sign in again.")
+    return {key: user[key] for key in ("id", "username", "role")}
 
 
 def require(permission: str):
@@ -216,6 +288,18 @@ class Hub:
                 dead.append(ws)
         for ws in dead:
             self.conns.pop(ws, None)
+
+    async def revoke_user(self, user_id: int, message: dict):
+        await self.broadcast(message, only_user=user_id)
+        for ws, user in list(self.conns.items()):
+            if user["id"] != user_id:
+                continue
+            self.conns.pop(ws, None)
+            try:
+                await ws.close(code=4403)
+            except (RuntimeError, OSError):
+                pass
+        await self.presence()
 
     async def presence(self):
         await self.broadcast({"type": "presence", "users": self.online()})
@@ -268,6 +352,14 @@ class RoleIn(BaseModel):
     role: Literal["admin", "manager", "member", "viewer"]
 
 
+class ModerationIn(BaseModel):
+    action: Literal["inactive", "delete", "block"]
+    days: int = Field(0, ge=0, le=3650)
+    hours: int = Field(0, ge=0, le=23)
+    minutes: int = Field(0, ge=0, le=59)
+    indefinite: bool = False
+
+
 class ResetPasswordIn(BaseModel):
     username: str = Field(
         min_length=11,
@@ -307,11 +399,19 @@ def get_task(task_id: int) -> Optional[dict]:
 
 
 def ensure_user(user_id: int):
-    if not query("SELECT 1 FROM users WHERE id=?", (user_id,), one=True):
+    expire_account_action(user_id)
+    user = query(
+        """SELECT account_status, account_action
+           FROM users WHERE id=?""",
+        (user_id,),
+        one=True,
+    )
+    if not user or user["account_status"] != "active" or user["account_action"]:
         raise HTTPException(404, "That assignee doesn't exist")
 
 
 def auth_response(user_id: int) -> dict:
+    execute("UPDATE users SET force_logout_after=NULL WHERE id=?", (user_id,))
     user = dict(query("SELECT id, username, role FROM users WHERE id=?", (user_id,), one=True))
     token_id = secrets.token_urlsafe(24)
     expires_at = int(time.time()) + 12 * 3600
@@ -349,6 +449,15 @@ def login(body: Credentials):
     row = query("SELECT id, password_hash FROM users WHERE username=?", (body.username,), one=True)
     if not row or not verify_pw(body.password, row["password_hash"]):
         raise HTTPException(401, "Wrong username or password")
+    expire_account_action(row["id"])
+    account = query(
+        """SELECT account_status, account_action, action_until
+           FROM users WHERE id=?""",
+        (row["id"],),
+        one=True,
+    )
+    if error := account_access_error(dict(account)):
+        raise HTTPException(403, error)
     return auth_response(row["id"])
 
 
@@ -399,9 +508,13 @@ def session_duration_seconds(start_at: Optional[str], end_at: Optional[str]) -> 
 
 @app.get("/api/admin/user-status")
 def user_status(_: dict = Depends(require("user:manage"))):
+    user_ids = query("SELECT id FROM users WHERE role <> 'admin'")
+    for user_row in user_ids:
+        expire_account_action(user_row["id"])
     current_time = now()
     rows = query(
-        """SELECT u.username, u.role,
+        """SELECT u.id, u.username, u.role, u.account_status,
+                  u.account_action, u.action_until,
                   active.login_at AS active_login_at,
                   latest.login_at AS latest_login_at,
                   latest.logout_at AS latest_logout_at,
@@ -429,14 +542,26 @@ def user_status(_: dict = Depends(require("user:manage"))):
     )
     statuses = []
     for row in rows:
-        is_active = row["active_login_at"] is not None
+        is_restricted = row["account_status"] != "active" or row["account_action"] == "inactive"
+        is_active = row["active_login_at"] is not None and not is_restricted
         login_at = row["active_login_at"] if is_active else row["latest_login_at"]
         logout_at = None if is_active else row["latest_logout_at"]
         end_at = current_time if is_active else (logout_at or row["latest_expires_at"])
+        if row["account_status"] == "blocked":
+            status = "Blocked"
+        elif row["account_status"] == "deleted":
+            status = "Deleted"
+        else:
+            status = "Active" if is_active else "Inactive"
         statuses.append({
+            "id": row["id"],
             "username": row["username"],
             "role": row["role"],
-            "status": "Active" if is_active else "Inactive",
+            "status": status,
+            "session_status": "active" if is_active else "inactive",
+            "account_status": row["account_status"],
+            "account_action": row["account_action"],
+            "action_until": row["action_until"],
             "login_at": login_at,
             "logout_at": logout_at,
             "duration_seconds": session_duration_seconds(login_at, end_at),
@@ -463,7 +588,19 @@ def me(user: dict = Depends(current_user)):
 
 @app.get("/api/users")
 def list_users(_: dict = Depends(require("task:assign"))):
-    return [dict(r) for r in query("SELECT id, username, role FROM users ORDER BY username")]
+    restricted = query(
+        "SELECT id FROM users WHERE account_action IS NOT NULL OR account_status <> 'active'"
+    )
+    for user_row in restricted:
+        expire_account_action(user_row["id"])
+    return [
+        dict(r)
+        for r in query(
+            """SELECT id, username, role FROM users
+               WHERE account_status='active' AND account_action IS NULL
+               ORDER BY username"""
+        )
+    ]
 
 
 @app.patch("/api/users/{user_id}/role")
@@ -477,6 +614,88 @@ async def set_role(user_id: int, body: RoleIn, admin: dict = Depends(require("us
     await hub.broadcast({"type": "users_changed"})
     await hub.presence()
     return {"id": user_id, "role": body.role}
+
+
+@app.post("/api/admin/users/{user_id}/moderation")
+async def moderate_user(
+    user_id: int,
+    body: ModerationIn,
+    admin: dict = Depends(require("user:manage")),
+):
+    if user_id == admin["id"]:
+        raise HTTPException(400, "You can't moderate your own account")
+
+    duration_seconds = body.days * 86400 + body.hours * 3600 + body.minutes * 60
+    if body.indefinite and duration_seconds:
+        raise HTTPException(422, "Choose either a duration or indefinite access")
+    if body.action in ("block", "delete") and not body.indefinite and duration_seconds == 0:
+        raise HTTPException(422, "Choose a duration or select indefinite")
+
+    action_until = (
+        (datetime.now(timezone.utc) + timedelta(seconds=duration_seconds)).isoformat(timespec="seconds")
+        if duration_seconds
+        else None
+    )
+    force_logout_at = now()
+    account_status = {"inactive": "active", "block": "blocked", "delete": "deleted"}[body.action]
+    account_action = (
+        body.action
+        if body.action != "inactive" or body.indefinite or action_until
+        else None
+    )
+    with _conn() as conn:
+        target = conn.execute(
+            "SELECT id, role FROM users WHERE id=%s",
+            (user_id,),
+        ).fetchone()
+        if not target or target["role"] == "admin":
+            raise HTTPException(404, "Non-admin account not found")
+        conn.execute(
+            """UPDATE users SET account_status=%s, account_action=%s,
+               action_until=%s, force_logout_after=%s WHERE id=%s""",
+            (account_status, account_action, action_until, force_logout_at, user_id),
+        )
+        conn.execute(
+            """UPDATE login_sessions SET logout_at=%s
+               WHERE user_id=%s AND logout_at IS NULL""",
+            (force_logout_at, user_id),
+        )
+
+    action_label = {"inactive": "inactive", "block": "blocked", "delete": "deactivated"}[body.action]
+    await hub.revoke_user(
+        user_id,
+        {
+            "type": "access_revoked",
+            "message": f"An administrator {action_label} your account.",
+        },
+    )
+    await hub.broadcast({"type": "users_changed"})
+    return {
+        "id": user_id,
+        "account_status": account_status,
+        "account_action": account_action,
+        "action_until": action_until,
+    }
+
+
+@app.post("/api/admin/users/{user_id}/restore")
+async def restore_user(user_id: int, admin: dict = Depends(require("user:manage"))):
+    if user_id == admin["id"]:
+        raise HTTPException(400, "You can't restore your own account")
+    with _conn() as conn:
+        target = conn.execute(
+            "SELECT id, role FROM users WHERE id=%s",
+            (user_id,),
+        ).fetchone()
+        if not target or target["role"] == "admin":
+            raise HTTPException(404, "Non-admin account not found")
+        conn.execute(
+            """UPDATE users SET account_status='active', account_action=NULL,
+               action_until=NULL, force_logout_after=NULL WHERE id=%s""",
+            (user_id,),
+        )
+    await hub.broadcast({"type": "users_changed"})
+    return {"id": user_id, "account_status": "active"}
 
 
 @app.post("/api/users/{user_id}/reset-code")
@@ -551,6 +770,12 @@ async def websocket_endpoint(ws: WebSocket, token: str = ""):
     user = user_from_token(token)
     if not user or not can(user["role"], "task:read"):
         await ws.close(code=4401)
+        return
+    if error := account_access_error(user):
+        await ws.close(code=4403, reason=error)
+        return
+    if not token_session_active(token, user["id"]):
+        await ws.close(code=4403, reason="This session has ended. Please sign in again.")
         return
     await hub.connect(ws, user)
     try:

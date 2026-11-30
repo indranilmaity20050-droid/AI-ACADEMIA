@@ -31,6 +31,7 @@ Sign in with a Gmail-format address such as `alex@gmail.com` (it only has to loo
 Admins change roles from "Team & roles", and the change applies instantly, even to open sessions.
 Admins can use "Record & time" to review member, manager, and viewer sign-in times, sign-out times, and session durations. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
 Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review their latest login, logout, and session duration.
+From "Status", admins can immediately sign out non-admin accounts, optionally apply an inactive cooldown, temporarily or indefinitely block access, or soft-delete an account. Timed restrictions expire automatically; admins can lift inactive/block/delete restrictions early. Deleted accounts and their login/task history remain stored, and restoring an account preserves its existing role.
 
 ## Roles
 
@@ -47,9 +48,9 @@ Permissions live in `server/rbac.py`. The server enforces them on every request.
 
 ## How real time works
 
-1. The client opens `ws://host/ws?token=<JWT>`. The server validates the token before accepting.
+1. The client opens `ws://host/ws?token=<JWT>`. The server validates the token and its active login-session record before accepting.
 2. REST calls (`POST/PATCH/DELETE /api/tasks`) write to Neon PostgreSQL, then the in-memory `Hub` broadcasts `task_created`, `task_updated` or `task_deleted` to connected clients.
-3. Presence (who is online) and `role_changed` events use the same socket.
+3. Presence, `role_changed`, and account revocation events use the same socket. Inactive, blocked, and deleted actions close active sessions and invalidate their tokens; blocked/deleted accounts and timed inactive cooldowns are rejected at login and on API access.
 4. On disconnect the client reconnects with backoff and re-fetches tasks to catch up.
 
 ## Layout
@@ -60,7 +61,7 @@ Permissions live in `server/rbac.py`. The server enforces them on every request.
 
 ## Database
 
-The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_URL`) from the process environment or `server/.env`, then creates the required tables and index on startup. Use Neon’s pooled connection string for serverless deployments. The former local `tasks.db` database is not used.
+The app uses Neon PostgreSQL only. It reads `DATABASE_URL` (or `NEON_DATABASE_URL`) from the process environment or `server/.env`, then creates the required tables and index on startup. Existing user tables are migrated to include account status, moderation action/expiration, and forced-logout timestamps. Use Neon’s pooled connection string for serverless deployments. The former local `tasks.db` database is not used.
 
 ## Before production
 

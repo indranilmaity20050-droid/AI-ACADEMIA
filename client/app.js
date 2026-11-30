@@ -46,6 +46,9 @@ async function api(path, { method = "GET", body } = {}) {
     if (res.status === 401 && state.token) signOut();
     const error = new Error(typeof data.detail === "string" ? data.detail : "Check your input and try again");
     error.status = res.status;
+    if (res.status === 423 && state.token) {
+      await signOut({ serverLogout: false, message: error.message });
+    }
     throw error;
   }
   return data;
@@ -142,9 +145,9 @@ $("#authForm").onsubmit = async (e) => {
   } catch (err) { $("#authError").textContent = err.message; }
 };
 
-async function signOut() {
+async function signOut(options = {}) {
   const token = state.token;
-  if (token) {
+  if (token && options.serverLogout !== false) {
     try {
       const response = await fetch(`${API_BASE_URL}/api/auth/logout`, {
         method: "POST",
@@ -163,6 +166,7 @@ async function signOut() {
   state.ws?.close();
   document.body.classList.remove("app-active");
   $("#app").hidden = true; $("#auth").hidden = false;
+  if (options.message) toast(options.message, true);
 }
 $("#logout").onclick = signOut;
 $("#logoutIcon").onclick = signOut;
@@ -236,9 +240,16 @@ function connect() {
   state.ws = ws;
   ws.onopen = () => { state.retry = 0; setLive(true); };
   ws.onmessage = (e) => handle(JSON.parse(e.data));
-  ws.onclose = () => {
+  ws.onclose = (event) => {
     setLive(false);
     if (!state.token) return;
+    if (event.code === 4403) {
+      signOut({
+        serverLogout: false,
+        message: event.reason || "This session has ended. Please sign in again.",
+      });
+      return;
+    }
     setTimeout(async () => {
       if (!state.token) return;
       try { await loadTasks(); render(); } catch {}   // catch up on anything missed while offline
@@ -265,11 +276,18 @@ async function handle(msg) {
       state.tasks.delete(msg.id); render();
       if (!mine(msg.by)) toast(`${msg.by} deleted “${msg.title}”`);
       break;
-    case "users_changed": await loadUsers().catch(() => {}); renderTeam(); break;
+    case "users_changed":
+      await loadUsers().catch(() => {});
+      renderTeam();
+      if ($("#statusDialog").open) await loadUserStatuses();
+      break;
     case "role_changed":
       state.me = await api("/me");
       await loadUsers().catch(() => {});
       render(); toast(`Your role is now ${msg.role}`);
+      break;
+    case "access_revoked":
+      await signOut({ serverLogout: false, message: msg.message });
       break;
   }
 }
@@ -545,33 +563,64 @@ $("#recordsClose").onclick = () => $("#recordsDialog").close();
 
 function renderUserStatuses() {
   const records = state.userStatuses.filter((record) =>
-    state.statusFilter === "all" || record.status.toLowerCase() === state.statusFilter);
+    state.statusFilter === "all" || record.session_status === state.statusFilter);
   if (!records.length) {
     const emptyMessage = state.userStatuses.length
       ? `No ${state.statusFilter} users found.`
       : "No manager, member, or viewer accounts found.";
-    $("#userStatusRows").innerHTML = `<tr><td colspan="6">${emptyMessage}</td></tr>`;
+    $("#userStatusRows").innerHTML = `<tr><td colspan="9">${emptyMessage}</td></tr>`;
     return;
   }
   $("#userStatusRows").innerHTML = records.map((record) => {
     const status = record.status.toLowerCase();
-    const logoutAt = record.status === "Active"
+    const logoutAt = record.session_status === "active"
       ? "Still signed in"
       : (record.logout_at ? formatRecordTime(record.logout_at) : "—");
+    const restrictionLabel = record.action_until
+      ? formatRemaining(record.action_until)
+      : (record.account_action ? "Indefinite" : "");
+    const badgeLabel = restrictionLabel
+      ? `${record.status} · ${restrictionLabel}`
+      : record.status;
+    const activeAction = record.account_action;
+    const actions = [
+      ["inactive", activeAction === "inactive" ? "Reactivate" : "Inactive"],
+      ["delete", activeAction === "delete" ? "Restore / Reappoint" : "Delete"],
+      ["block", activeAction === "block" ? "Unblock" : "Block"],
+    ].map(([action, label]) => {
+      if (activeAction && activeAction !== action) return "<td>—</td>";
+      if (activeAction === action) {
+        return `<td><button type="button" data-lift-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
+      }
+      return `<td><button type="button" class="moderation-action" data-action="${action}" data-user-id="${record.id}">${label}</button></td>`;
+    }).join("");
     return `<tr>
       <td>${esc(record.username)}</td>
       <td>${esc(record.role)}</td>
-      <td><span class="status-badge" data-status="${esc(status)}">${esc(record.status)}</span></td>
+      <td><span class="status-badge" data-status="${esc(status)}">${esc(badgeLabel)}</span></td>
       <td>${record.login_at ? esc(formatRecordTime(record.login_at)) : "—"}</td>
       <td>${esc(logoutAt)}</td>
       <td>${record.duration_seconds == null ? "—" : formatDuration(record.duration_seconds)}</td>
+      ${actions}
     </tr>`;
   }).join("");
 }
 
+function formatRemaining(value) {
+  const remaining = Math.max(0, Math.ceil((Date.parse(value) - Date.now()) / 1000));
+  if (!Number.isFinite(remaining)) return "Timed";
+  if (remaining === 0) return "Expiring";
+  const days = Math.floor(remaining / 86400);
+  const hours = Math.floor((remaining % 86400) / 3600);
+  const minutes = Math.floor((remaining % 3600) / 60);
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  return `${Math.max(1, minutes)}m`;
+}
+
 async function loadUserStatuses() {
   $("#userStatusError").textContent = "";
-  $("#userStatusRows").innerHTML = `<tr><td colspan="6">Loading status…</td></tr>`;
+  $("#userStatusRows").innerHTML = `<tr><td colspan="9">Loading status…</td></tr>`;
   if (!can("user:manage")) {
     state.userStatuses = [];
     $("#userStatusRows").innerHTML = "";
@@ -606,6 +655,88 @@ $("#statusBtn").onclick = async () => {
 };
 $("#statusRefresh").onclick = loadUserStatuses;
 $("#statusClose").onclick = () => $("#statusDialog").close();
+
+let moderationTarget = null;
+const moderationDurationInputs = ["#moderationDays", "#moderationHours", "#moderationMinutes"];
+
+function openModerationDialog(userId, action) {
+  const record = state.userStatuses.find((item) => item.id === Number(userId));
+  if (!record) return;
+  moderationTarget = { userId: record.id, action };
+  const labels = { inactive: "Inactive", delete: "Delete", block: "Block" };
+  $("#moderationTitle").textContent = `${labels[action]} ${record.username}`;
+  $("#moderationDescription").textContent = action === "inactive"
+    ? "This immediately signs the user out. Add a duration to prevent signing in again until it expires."
+    : `This immediately signs the user out and prevents access until the duration expires or an administrator lifts the restriction.`;
+  $("#moderationDays").value = action === "inactive" ? "0" : "1";
+  $("#moderationHours").value = "0";
+  $("#moderationMinutes").value = "0";
+  $("#moderationIndefinite").checked = false;
+  $("#moderationIndefinite").onchange = () => {
+    if ($("#moderationIndefinite").checked) {
+      moderationDurationInputs.forEach((selector) => { $(selector).value = "0"; });
+    }
+    moderationDurationInputs.forEach((selector) => {
+      $(selector).disabled = $("#moderationIndefinite").checked;
+    });
+  };
+  moderationDurationInputs.forEach((selector) => { $(selector).disabled = false; });
+  $("#moderationError").textContent = "";
+  $("#moderationDialog").showModal();
+}
+
+$("#userStatusRows").onclick = async (event) => {
+  const actionButton = event.target.closest("[data-action]");
+  if (actionButton) {
+    openModerationDialog(actionButton.dataset.userId, actionButton.dataset.action);
+    return;
+  }
+  const liftButton = event.target.closest("[data-lift-action]");
+  if (!liftButton) return;
+  const action = liftButton.dataset.liftAction;
+  try {
+    await api(`/admin/users/${liftButton.dataset.userId}/restore`, { method: "POST" });
+    toast(action === "delete" ? "Account restored" : action === "block" ? "Account unblocked" : "Account reactivated");
+    await loadUserStatuses();
+  } catch (error) {
+    toast(error.message, true);
+  }
+};
+
+$("#moderationForm").onsubmit = async (event) => {
+  event.preventDefault();
+  if (!moderationTarget) return;
+  const body = {
+    action: moderationTarget.action,
+    days: Number($("#moderationDays").value),
+    hours: Number($("#moderationHours").value),
+    minutes: Number($("#moderationMinutes").value),
+    indefinite: $("#moderationIndefinite").checked,
+  };
+  try {
+    await api(`/admin/users/${moderationTarget.userId}/moderation`, { method: "POST", body });
+    $("#moderationDialog").close();
+    moderationTarget = null;
+    toast("Account action applied");
+    await loadUserStatuses();
+  } catch (error) {
+    $("#moderationError").textContent = error.message;
+  }
+};
+$("#moderationCancel").onclick = () => {
+  moderationTarget = null;
+  $("#moderationDialog").close();
+};
+
+setInterval(() => {
+  if (!$("#statusDialog").open) return;
+  const timedActions = state.userStatuses.filter((record) => record.action_until);
+  if (timedActions.some((record) => Date.parse(record.action_until) <= Date.now())) {
+    loadUserStatuses();
+  } else if (timedActions.length) {
+    renderUserStatuses();
+  }
+}, 60000);
 
 $("#teamRows").onchange = async (e) => {
   const sel = e.target.closest("select"); if (!sel) return;

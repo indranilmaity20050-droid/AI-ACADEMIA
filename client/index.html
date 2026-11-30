@@ -201,11 +201,32 @@
   </div>
   <div class="records-table-wrap status-table-wrap">
     <table>
-      <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Logged in</th><th>Logged out</th><th>Duration</th></tr></thead>
+      <thead><tr><th>Account</th><th>Role</th><th>Status</th><th>Logged in</th><th>Logged out</th><th>Duration</th><th>Inactive</th><th>Delete</th><th>Block</th></tr></thead>
       <tbody id="userStatusRows"></tbody>
     </table>
   </div>
   <div class="actions"><button type="button" id="statusClose">Done</button></div>
+</dialog>
+
+<dialog id="moderationDialog" class="moderation-dialog" aria-labelledby="moderationTitle">
+  <h2 id="moderationTitle">Manage account</h2>
+  <p id="moderationDescription"></p>
+  <form id="moderationForm">
+    <div class="moderation-duration">
+      <label>Days<input id="moderationDays" type="number" min="0" max="3650" value="0" required></label>
+      <label>Hours<input id="moderationHours" type="number" min="0" max="23" value="0" required></label>
+      <label>Minutes<input id="moderationMinutes" type="number" min="0" max="59" value="0" required></label>
+    </div>
+    <label class="moderation-indefinite">
+      <input id="moderationIndefinite" type="checkbox">
+      Until manually lifted / Indefinite
+    </label>
+    <p id="moderationError" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="moderationCancel">Cancel</button>
+      <button type="submit" class="primary" id="moderationConfirm">Confirm</button>
+    </div>
+  </form>
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
