@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 48 48">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e0ebe8"/>
+      <stop offset="1" stop-color="#a8c0bc"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="85%" y1="10%" x2="20%" y2="95%">
+      <stop offset="0%" stop-color="#0b5c58"/>
+      <stop offset="55%" stop-color="#1cc49d"/>
+      <stop offset="100%" stop-color="#c9dfb8" stop-opacity=".28"/>
+    </linearGradient>
+    <linearGradient id="arm1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0a5452"/>
+      <stop offset="100%" stop-color="#1aa88a"/>
+    </linearGradient>
+    <linearGradient id="arm2" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#179c82"/>
+      <stop offset="100%" stop-color="#063e3f"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="46" height="46" rx="11" fill="url(#tile)"/>
+  <path d="M 38.5 14.2 A 17.5 17.5 0 1 0 37.8 34.8" fill="none" stroke="url(#arc)" stroke-width="4.6" stroke-linecap="round"/>
+  <path d="M 16.5 23.5 L 24 31" fill="none" stroke="url(#arm1)" stroke-width="5.4" stroke-linecap="round"/>
+  <path d="M 24 31 L 42.5 12" fill="none" stroke="url(#arm2)" stroke-width="5.4" stroke-linecap="round"/>
+  <path d="M 21.6 28.6 L 24 31 L 26.8 28.1" fill="none" stroke="rgba(4,28,26,.34)" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
