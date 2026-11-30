@@ -264,15 +264,17 @@
       <input id="requisitionPassword" name="password" type="password" required minlength="4" maxlength="128"
         placeholder="Any 4+ characters" autocomplete="new-password">
     </label>
-    <label>Assign role
-      <select id="requisitionRole" name="role">
-        <option value="member">Member</option>
-        <option value="manager">Manager</option>
-      </select>
-    </label>
-    <label>Department / note (optional)
-      <input id="requisitionDepartment" name="department" type="text" maxlength="120">
-    </label>
+    <div class="requisition-role-fields">
+      <label>Assign role
+        <select id="requisitionRole" name="role">
+          <option value="member">Member</option>
+          <option value="manager">Manager</option>
+        </select>
+      </label>
+      <label>Department / note (optional)
+        <input id="requisitionDepartment" name="department" type="text" maxlength="120">
+      </label>
+    </div>
     <p id="requisitionError" class="error" role="alert"></p>
     <div class="actions">
       <button type="button" id="requisitionCancel">Cancel</button>
