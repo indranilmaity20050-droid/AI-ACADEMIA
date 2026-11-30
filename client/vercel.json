@@ -12,9 +12,17 @@
     {
       "src": "*.css",
       "use": "@vercel/static"
+    },
+    {
+      "src": "favicon.png",
+      "use": "@vercel/static"
     }
   ],
   "routes": [
+    {
+      "src": "/favicon.png",
+      "dest": "/favicon.png"
+    },
     {
       "src": "/app.js",
       "dest": "/app.js"
