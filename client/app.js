@@ -185,6 +185,7 @@ async function signOut(options = {}) {
   localStorage.removeItem(LOGIN_AT_KEY);
   closeProfile();
   state.ws?.close();
+  if ($("#promotionDialog").open) $("#promotionDialog").close();
   document.body.classList.remove("app-active");
   $("#app").hidden = true; $("#auth").hidden = false;
   $("#authLoading").hidden = true;
@@ -212,7 +213,6 @@ function updateSessionDetails() {
 function closeProfile() {
   $("#profilePopover").hidden = true;
   $("#profileBtn").setAttribute("aria-expanded", "false");
-  $("#meName").setAttribute("aria-expanded", "false");
 }
 
 function toggleProfile() {
@@ -220,12 +220,10 @@ function toggleProfile() {
   const open = popover.hidden;
   popover.hidden = !open;
   $("#profileBtn").setAttribute("aria-expanded", String(open));
-  $("#meName").setAttribute("aria-expanded", String(open));
   if (open) updateSessionDetails();
 }
 
 $("#profileBtn").onclick = toggleProfile;
-$("#meName").onclick = toggleProfile;
 
 document.addEventListener("click", (event) => {
   if (!event.target.closest(".profile-menu")) closeProfile();
@@ -248,6 +246,18 @@ async function start() {
   $("#authLoading").hidden = true;
   $("#app").hidden = false;
   render(); connect();
+  maybeShowPendingPromotion();
+}
+
+function maybeShowPendingPromotion() {
+  const role = state.me?.pending_promotion_role;
+  if (state.me && !state.me.promotion_seen && (role === "member" || role === "manager")) {
+    const roleLabel = role.charAt(0).toUpperCase() + role.slice(1);
+    $("#promotionMessage").textContent = role === "manager"
+      ? "Congratulations on becoming a Manager! Thank you for your contributions. We’re grateful to welcome you into this new leadership role and trust you to help guide the team."
+      : `Congratulations on becoming a ${roleLabel}! Thank you for your contributions. We’re grateful to welcome you into this new role and the responsibilities you’ll take on with the team.`;
+    if (!$("#promotionDialog").open) $("#promotionDialog").showModal();
+  }
 }
 
 /* ---------------------------------------------------------- websocket */
@@ -311,6 +321,13 @@ async function handle(msg) {
       await loadUsers().catch(() => {});
       render(); toast(`Your role is now ${msg.role}`);
       break;
+    case "role_promoted":
+      state.me = await api("/me");
+      localStorage.setItem("user", JSON.stringify(state.me));
+      await loadUsers().catch(() => {});
+      render();
+      maybeShowPendingPromotion();
+      break;
     case "access_revoked":
       await signOut({ serverLogout: false, message: msg.message });
       break;
@@ -337,12 +354,8 @@ function card(t) {
 
 function render() {
   if (!state.me) return;
-  const meName = $("#meName");
-  meName.textContent = state.me.username;
-  meName.title = "Open account profile";
-  meName.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
   const profileBtn = $("#profileBtn");
-  profileBtn.textContent = state.me.username.split("@")[0].split(/[._+-]/)[0].slice(0, 2);
+  profileBtn.textContent = state.me.username.split("@")[0].slice(0, 2).toUpperCase();
   profileBtn.title = `${state.me.username} (${state.me.role})`;
   profileBtn.setAttribute("aria-label", `Open account profile for ${state.me.username}`);
   const roleTitle = state.me.role.charAt(0).toUpperCase() + state.me.role.slice(1);
@@ -354,6 +367,7 @@ function render() {
   $("#statusBtn").hidden = !canManageUsers;
   $("#teamBtn").hidden = !canManageUsers;
   $("#recordsBtn").hidden = !canManageUsers;
+  $("#requisitionBtn").hidden = !canManageUsers;
   if (!canManageUsers) {
     state.userStatuses = [];
     if ($("#statusDialog").open) $("#statusDialog").close();
@@ -532,6 +546,55 @@ function renderTeam() {
 }
 $("#teamBtn").onclick = async () => { await loadUsers(); $("#teamDialog").showModal(); renderTeam(); };
 $("#teamClose").onclick = () => $("#teamDialog").close();
+
+$("#requisitionBtn").onclick = () => {
+  $("#requisitionError").textContent = "";
+  $("#requisitionDialog").showModal();
+};
+$("#requisitionCancel").onclick = () => {
+  $("#requisitionForm").reset();
+  $("#requisitionDialog").close();
+};
+$("#requisitionForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("#requisitionError").textContent = "";
+  const form = new FormData(event.currentTarget);
+  try {
+    const result = await api("/admin/requisitions", {
+      method: "POST",
+      body: {
+        username: form.get("username"),
+        password: form.get("password"),
+        role: form.get("role"),
+        department: form.get("department").trim(),
+      },
+    });
+    $("#requisitionForm").reset();
+    $("#requisitionDialog").close();
+    await loadUsers();
+    renderTeam();
+    toast(`Created ${result.assigned_role} account for ${result.username}`);
+  } catch (error) {
+    $("#requisitionError").textContent = error.message;
+  }
+};
+
+$("#promotionDialog").addEventListener("cancel", (event) => event.preventDefault());
+$("#promotionContinue").onclick = async () => {
+  const button = $("#promotionContinue");
+  button.disabled = true;
+  $("#promotionError").textContent = "";
+  try {
+    await api("/me/ack-promotion", { method: "POST" });
+    state.me.promotion_seen = true;
+    localStorage.setItem("user", JSON.stringify(state.me));
+    $("#promotionDialog").close();
+  } catch (error) {
+    $("#promotionError").textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
 
 function formatRecordTime(value) {
   if (!value) return "—";

@@ -26,10 +26,11 @@ Open http://localhost:5500 for the frontend and http://localhost:8000/docs for t
 
 For additional frontend origins, set `CORS_ORIGINS` in `server/.env` to a comma-separated list of exact origins (scheme and port, no paths); these are added to the defaults. If the backend is hosted separately from the local machine, set `window.TODOZY_BACKEND_URL` before loading `app.js` in `client/index.html` to its base URL.
 
-The first account you register becomes **admin**. Everyone after is a **member**.
+The first account you register becomes **admin**. Later self-registered accounts start as **viewers**; admins can promote them to members or managers from "Team & roles".
 Sign in with a Gmail-format address such as `alex@gmail.com` (it only has to look like one; no real Gmail account is needed). The password is simple: any 4 or more characters, no uppercase or symbol rules.
 The client saves the session token and user profile in `localStorage`, validates saved tokens with `/api/me` on reload, and restores the dashboard without showing the sign-in form. JWTs expire after 30 days; explicit logout or an admin restriction invalidates the associated login session sooner.
-Admins change roles from "Team & roles", and the change applies instantly, even to open sessions.
+Admins change roles from "Team & roles", and the change applies instantly, even to open sessions. Promotions are saved until acknowledged, so the celebratory popup also appears after an offline user's next sign-in.
+Admins can use "New Requisition" to directly enroll a manager or member; each enrollment is recorded with its optional department/note.
 Admins can use "Record & time" to inspect each member, manager, and viewer login session separately, with per-account entry numbers, login/logout times, durations, and account/date filters. Records begin with logins after this feature is installed and are automatically deleted after 30 days.
 Admins can use "Status" to filter managers, members, and viewers by active or inactive session state and review the latest session. Expand a user to view every retained login/logout entry and daily login counts.
 From "Status", admins can immediately sign out non-admin accounts, optionally apply an inactive cooldown, temporarily or indefinitely block access, or soft-delete an account. Timed restrictions expire automatically; admins can lift inactive/block/delete restrictions early. Deleted accounts and their login/task history remain stored, and restoring an account preserves its existing role.

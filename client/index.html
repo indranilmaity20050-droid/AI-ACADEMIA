@@ -108,9 +108,9 @@
       <button id="statusBtn" hidden>Status</button>
       <button id="teamBtn" hidden>Team &amp; roles</button>
       <button id="recordsBtn" hidden>Record &amp; time</button>
+      <button id="requisitionBtn" class="primary" hidden>New Requisition</button>
       <div class="profile-menu">
         <button type="button" id="profileBtn" class="av profile-trigger" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
-        <button type="button" id="meName" class="profile-email" aria-label="Open account profile" aria-haspopup="dialog" aria-expanded="false"></button>
         <section id="profilePopover" class="profile-popover" role="dialog" aria-labelledby="profileEmail" hidden>
           <strong id="profileEmail"></strong>
           <div class="profile-detail"><span>Role</span><strong id="profileRole"></strong></div>
@@ -179,6 +179,36 @@
   <div class="actions"><button id="teamClose">Done</button></div>
 </dialog>
 
+<dialog id="requisitionDialog" class="requisition-dialog" aria-labelledby="requisitionTitle">
+  <h2 id="requisitionTitle">New Requisition</h2>
+  <p class="records-note">Create an account and enroll the new teammate as a member or manager.</p>
+  <form id="requisitionForm">
+    <label>Gmail address
+      <input id="requisitionUsername" name="username" type="email" required maxlength="254"
+        pattern="[A-Za-z0-9._%+\-]+@gmail\.com" placeholder="alex@gmail.com"
+        autocomplete="username" autocapitalize="none" spellcheck="false">
+    </label>
+    <label>Temporary password
+      <input id="requisitionPassword" name="password" type="password" required minlength="4" maxlength="128"
+        placeholder="Any 4+ characters" autocomplete="new-password">
+    </label>
+    <label>Assign role
+      <select id="requisitionRole" name="role">
+        <option value="member">Member</option>
+        <option value="manager">Manager</option>
+      </select>
+    </label>
+    <label>Department / note (optional)
+      <input id="requisitionDepartment" name="department" type="text" maxlength="120">
+    </label>
+    <p id="requisitionError" class="error" role="alert"></p>
+    <div class="actions">
+      <button type="button" id="requisitionCancel">Cancel</button>
+      <button type="submit" class="primary">Create account</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="recordsDialog" class="records-dialog">
   <h2>Record &amp; time</h2>
   <p class="records-note">Sign-in and sign-out history for managers, members, and viewers. Records are automatically deleted after 30 days.</p>
@@ -239,6 +269,15 @@
       <button type="submit" class="primary" id="moderationConfirm">Confirm</button>
     </div>
   </form>
+</dialog>
+
+<dialog id="promotionDialog" class="promotion-dialog" aria-labelledby="promotionTitle">
+  <div class="promotion-sparkle" aria-hidden="true">✦</div>
+  <p class="promotion-kicker">A new chapter</p>
+  <h2 id="promotionTitle">Congratulations!</h2>
+  <p id="promotionMessage"></p>
+  <p id="promotionError" class="promotion-error" role="alert"></p>
+  <button type="button" id="promotionContinue" class="promotion-continue">Thank you / Continue</button>
 </dialog>
 
 <div id="toasts" aria-live="polite"></div>
